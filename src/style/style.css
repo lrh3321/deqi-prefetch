@@ -1,0 +1,577 @@
+/* 卡片通用阴影：style.css 与 index.css 的卡片共用，避免两文件重复同一段 box-shadow */
+:root {
+	--card-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 30px rgb(0 0 0 / 0.06);
+}
+
+[data-comment='normal'] span.token.comment {
+	font-style: normal;
+}
+
+img[alt],
+.menu,
+.header p,
+h2:not(.bookname) a,
+div.footer,
+div.container > ul.list {
+	display: none !important;
+}
+
+h2.op a {
+	display: block;
+}
+
+body > div.container,
+body > div.header,
+#article_main,
+#ss-reader-main {
+	width: min(calc(100svw - 1em), var(--container-width, '1200px'));
+}
+
+span.token.comment {
+	font-family: var(--novel-font-family) !important;
+}
+
+body {
+	--primary-color: black;
+	--primary-bg-color: #f5f2f0;
+	--secondary-color: gray;
+	background: var(--primary-bg-color);
+}
+
+img {
+	visibility: hidden;
+}
+details#script-setting > summary,
+form {
+	color: var(--primary-color);
+}
+details#script-setting > summary {
+	font-size: x-large;
+	font-weight: bold;
+}
+form fieldset {
+	display: block;
+	min-inline-size: min-content;
+	margin-inline: 2px;
+	margin-top: 1rem;
+	margin-bottom: 1rem;
+	border-width: 2px;
+	border-style: groove;
+	border-color: gray;
+	border-image: initial;
+	padding-block: 0.35em 0.625em;
+	padding-inline: 0.75em;
+}
+
+form fieldset > div {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+fieldset label {
+	display: flex;
+	width: fit-content;
+	gap: 0.4rem;
+	white-space: nowrap;
+}
+
+@media (orientation: portrait) {
+	fieldset label {
+		/* 只覆盖需要变化的属性，其余（display:flex / gap / white-space）继承自基础规则 */
+		flex-wrap: wrap;
+		width: 100%;
+	}
+}
+
+label input {
+	padding-left: 0.5rem;
+	max-width: 75svw;
+	border: 1px solid light-dark(#767676, #858585);
+}
+
+editable-list li {
+	width: fit-content;
+	height: fit-content;
+	display: flex;
+	align-items: baseline;
+}
+
+editable-list figure {
+	margin: 0;
+}
+
+editable-list figcaption {
+	backdrop-filter: contrast(120%);
+	text-align: end;
+}
+
+editable-list .icon {
+	border: none;
+	cursor: pointer;
+	font-size: 1.8rem;
+}
+
+editable-list textarea {
+	border-radius: 0.75rem;
+	padding-block: 0.25rem;
+	padding-inline: 0.75rem;
+	width: 95%;
+}
+
+editable-list ul {
+	display: flex;
+	max-width: 80svw;
+	flex-wrap: wrap;
+	justify-content: flex-start;
+	column-gap: 1rem;
+}
+
+/* biqu33 */
+#header,
+#main .container-fluid,
+#article_main .row,
+body > [id][style]:not(#gmenu),
+body > [style*='display']:not(#gmenu),
+body > [style*='position:fixed'] {
+	display: none !important;
+}
+#article_main {
+	background: transparent;
+}
+
+#article_main #page-links a,
+#article_main #page-links span {
+	padding: 1px 10px;
+	width: 28px;
+	height: 28px;
+	display: inline-block;
+	margin-right: 10px;
+	background: #1a73e8;
+	color: #fff !important;
+	line-height: 25px;
+	text-align: center;
+	text-decoration: none !important;
+}
+#article_main #page-links span {
+	background: #ccc;
+}
+#main a[role='button'] {
+	color: #555555;
+}
+#main a[role='button']:hover {
+	text-decoration: none;
+	color: #fa2080;
+}
+
+/* ddxiaoshuo */
+#ss-reader-main,
+.info-title {
+	border-width: 0px;
+	border-bottom-width: 0px;
+	background-color: transparent !important;
+}
+#ss-reader-main .info-commend,
+#ss-reader-main .reader-hr,
+#ss-reader-main .readSet,
+#ss-reader-main .info-chapters-title,
+#ss-reader-main h1 {
+	display: none !important;
+}
+
+/* cuoceng */
+body.read_style_1 .header,
+body.read_style_1 #showDetail,
+#readcontent .textbox.cf,
+body.read_style_1 .textinfo {
+	display: none !important;
+}
+
+/* sudugu */
+@media screen and (max-width: 1200px) {
+	#list.dir {
+		margin: 0px;
+		width: calc(100svw - 30px);
+		ul li {
+			float: left;
+			width: 33%;
+		}
+	}
+
+	.container .itemtxt {
+		float: unset;
+		padding-right: unset;
+		width: unset;
+	}
+}
+
+/* 菠萝包 */
+#captcha-form > div.ui-image > img#ui-captcha-image {
+	display: inline !important;
+	visibility: visible !important;
+}
+.urn-float {
+	display: none !important;
+}
+
+/* clean page */
+body:has(.article-root) {
+	--primary-color: #2b2b2b;
+	--primary-bg-color: #f3efe8;
+	--secondary-color: #9b9184;
+	--card-bg-color: #fffdf8;
+	--accent-color: #a4774b;
+	--separator-color: color-mix(in srgb, var(--secondary-color) 25%, transparent);
+	--novel-line-height: 1.9;
+	--novel-para-spacing: 0.9em;
+	margin: 0;
+	min-height: 100svh;
+	color: var(--primary-color);
+	background-color: color-mix(in srgb, var(--primary-bg-color) 82%, var(--secondary-color) 18%);
+}
+
+/* article-root 跟随文档正常滚动（头部、阅读区、底部导航依次排列），
+   不固定停靠在视口某一侧。宽度用 min(100svw, 容器宽) 并水平居中，
+   因此在整屏、手机竖屏，或只占左/右半屏时都能自适应。 */
+.article-root {
+	width: min(100svw, var(--container-width, 1200px));
+	margin-inline: auto;
+	color: var(--primary-color);
+	padding-bottom: 1.5rem;
+	text-align: start;
+}
+
+/* 以下子元素规则用原生 CSS Nesting 收进 .article-root，避免每行重复前缀；
+   纯类/后代/子选择器嵌套，优先级与展开写法完全一致。 */
+.article-root {
+	& > header {
+		opacity: 0.75;
+		line-height: 2rem;
+		margin-top: 0.5rem;
+		padding-inline: 1rem;
+		border-bottom: 1px solid var(--separator-color);
+		background-color: color-mix(in srgb, var(--primary-bg-color) 90%, var(--primary-color) 10%);
+	}
+	& > header:empty {
+		display: none;
+	}
+
+	.breadcrumb {
+		flex-wrap: wrap;
+		/* max-width: 44rem; */
+		margin-inline: auto;
+		padding-inline: 0rem;
+		list-style: none;
+		gap: 0.4rem 1rem;
+
+		&,
+		& a {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.4rem;
+			margin: 0px;
+			align-items: center;
+			background-color: transparent;
+			color: var(--secondary-color);
+		}
+		li {
+			list-style-type: none;
+			text-wrap: nowrap;
+			overflow-x: hidden;
+			text-overflow: ellipsis;
+		}
+		li[aria-hidden] {
+			opacity: 0.5;
+		}
+		a:hover {
+			opacity: 0.6;
+			text-decoration: underline;
+		}
+	}
+
+	/* 中间阅读区（随文档滚动） */
+	& > main {
+		min-height: 0;
+	}
+
+	/* 居中卡片式文章，限定一个舒适的阅读宽度 */
+	article {
+		/* max-width: 44rem; */
+		margin-block: 1rem;
+		margin-inline: auto;
+		padding: clamp(1rem, 3.5vw, 2rem) clamp(1rem, 4vw, 2.5rem) 2.5rem;
+		background: var(--card-bg-color);
+		border: 1px solid var(--separator-color);
+		border-radius: 0.9rem;
+		box-shadow: var(--card-shadow);
+	}
+
+	.article-title {
+		display: block;
+		font-size: clamp(1.3rem, 4.5vw, 1.7rem);
+		font-weight: 700;
+		line-height: 1.4;
+		padding-bottom: 0.75rem;
+		margin-bottom: 1rem;
+		border-bottom: 1px dashed var(--separator-color);
+		max-width: 100%;
+		min-width: 0;
+		white-space: nowrap; /* 禁止换行 */
+		overflow: hidden; /* 隐藏溢出部分 */
+		text-overflow: ellipsis; /* 溢出部分显示为 ... */
+
+		code {
+			background-color: transparent;
+		}
+	}
+
+	section.img-container {
+		display: flex;
+		flex-direction: column;
+
+		img {
+			visibility: initial;
+			width: 100%;
+			border-radius: 0.5rem;
+		}
+	}
+
+	section p {
+		text-indent: 2em;
+		margin: 0 0 var(--novel-para-spacing, 0.9em);
+		line-height: var(--novel-line-height, 1.9);
+		font-size: 1.0625rem;
+		letter-spacing: 0.015em;
+		color: var(--primary-color);
+		/* 超长无空格单词强制换行，避免撑出横向滚动条 */
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+
+	/* 代码阅读页（sudugu 等：pre > code 语法高亮） */
+	pre {
+		margin-block: 0.5rem;
+		padding: 1rem 1.25rem;
+		font-family:
+			ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, 'Courier New',
+			monospace;
+		font-size: 0.875rem;
+		line-height: 1.75;
+		tab-size: 4;
+		text-indent: 0;
+		color: var(--primary-color);
+		background: color-mix(in srgb, var(--primary-bg-color) 45%, var(--card-bg-color) 55%);
+		border: 1px solid var(--separator-color);
+		border-radius: 0.6rem;
+		/* 长行在本块内部横向滚动，不会撑出页面级横向滚动条 */
+		overflow-x: auto;
+
+		code {
+			display: block;
+			text-indent: 0;
+			white-space: inherit;
+		}
+	}
+
+	/* 行号列对齐 */
+	pre.line-numbers .line-numbers-rows {
+		border-right-color: var(--separator-color);
+	}
+
+	& > footer {
+		opacity: 0.9;
+		line-height: 2rem;
+		padding-block: 0.5rem;
+	}
+
+	.article-nav {
+		justify-self: center;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.4rem;
+		width: fit-content;
+		margin-inline: auto;
+		padding: 0.35rem;
+		background-color: lch(from var(--primary-bg-color) l c h / 0.8);
+		border: 1px solid var(--separator-color);
+		border-radius: 999px;
+		backdrop-filter: blur(6px);
+
+		& a,
+		& span {
+			padding: 0.35rem 1rem;
+			background-color: transparent;
+			color: var(--secondary-color);
+			text-decoration: none;
+			border-radius: 999px;
+			transition:
+				background-color 0.15s ease,
+				color 0.15s ease;
+		}
+		& a:hover {
+			background-color: var(--accent-color);
+			color: #fff;
+		}
+		& span.cur {
+			color: var(--fab-accent);
+			background-color: var(--primary-bg-color);
+		}
+
+		/* 下拉跳转选择器：与导航栏胶囊按钮同风格，便于在大量章节中快速跳转 */
+		select {
+			appearance: none;
+			-webkit-appearance: none;
+			max-width: min(16rem, 55svw);
+			padding: 0.35rem 2rem 0.35rem 1rem;
+			border: 1px solid var(--separator-color);
+			border-radius: 999px;
+			background-color: transparent;
+			color: var(--primary-color);
+			font: inherit;
+			line-height: inherit;
+			text-align: center;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			cursor: pointer;
+			/* 自定义下拉箭头（跟随强调色），替代原生箭头以便在浅色/深色主题下都可见 */
+			background-image:
+				linear-gradient(45deg, transparent 50%, var(--secondary-color) 50%),
+				linear-gradient(135deg, var(--secondary-color) 50%, transparent 50%);
+			background-position:
+				calc(100% - 1.05rem) 50%,
+				calc(100% - 0.75rem) 50%;
+			background-size:
+				0.3rem 0.3rem,
+				0.3rem 0.3rem;
+			background-repeat: no-repeat;
+			transition:
+				background-color 0.15s ease,
+				border-color 0.15s ease,
+				color 0.15s ease;
+
+			&:hover {
+				background-color: var(--accent-color);
+				border-color: transparent;
+				color: #fff;
+				background-image:
+					linear-gradient(45deg, transparent 50%, #fff 50%),
+					linear-gradient(135deg, #fff 50%, transparent 50%);
+			}
+			&:focus-visible {
+				outline: 2px solid var(--accent-color);
+				outline-offset: 2px;
+			}
+			&:disabled {
+				opacity: 0.5;
+				cursor: not-allowed;
+			}
+		}
+	}
+
+	hr {
+		width: 100%;
+		margin-block: 0;
+		border: 0;
+		height: 1px;
+		background: linear-gradient(
+			90deg,
+			transparent,
+			var(--secondary-color) 20%,
+			var(--secondary-color) 80%,
+			transparent
+		);
+		opacity: 0.4;
+	}
+}
+
+/* 深色主题下对图片做反色（根选择器是 body，无法收进上面的 .article-root 嵌套块） */
+body[data-theme='dark'] .article-root section.img-container img {
+	filter: invert(90%);
+}
+
+@media (orientation: landscape) {
+	.article-root section.img-container {
+		align-items: center;
+	}
+	.article-root section.img-container img {
+		max-width: 35rem;
+	}
+}
+
+body[hidden] {
+	display: none !important;
+}
+
+/* 深色模式 */
+@media (prefers-color-scheme: dark) {
+	body:has(.article-root) {
+		--primary-color: #d7d3cb;
+		--primary-bg-color: #1c1b19;
+		--secondary-color: #8d8577;
+		--card-bg-color: #262420;
+		--accent-color: #c08d5e;
+		background-color: color-mix(in srgb, var(--primary-bg-color) 82%, var(--secondary-color) 18%);
+	}
+	.article-root section.img-container img {
+		filter: invert(90%);
+	}
+}
+
+/* 手动夜间 / 日间模式覆盖（设置弹窗选择；config.js 仅在 body 上写入 data-theme）。
+   属性选择器使优先级高于上面的 prefers-color-scheme 媒体查询，从而可强制覆盖系统设置：
+   data-theme='dark' 时强制夜间，data-theme='light' 时强制日间；
+   无 data-theme（即 auto）时仍走上面的媒体查询。 */
+body[data-theme='dark']:has(.article-root) {
+	--primary-color: #d7d3cb;
+	--primary-bg-color: #1c1b19;
+	--secondary-color: #8d8577;
+	--card-bg-color: #262420;
+	--accent-color: #c08d5e;
+	background-color: color-mix(in srgb, var(--primary-bg-color) 82%, var(--secondary-color) 18%);
+}
+body[data-theme='light']:has(.article-root) {
+	--primary-color: #2b2b2b;
+	--primary-bg-color: #f3efe8;
+	--secondary-color: #9b9184;
+	--card-bg-color: #fffdf8;
+	--accent-color: #a4774b;
+	background-color: color-mix(in srgb, var(--primary-bg-color) 82%, var(--secondary-color) 18%);
+}
+
+/* ===== 阅读进度条（纯 CSS 滚动驱动动画） =====
+ * 只在阅读页（body 存在 .article-root）显示，贴在视口顶部。
+ * 通过 CSS 滚动驱动动画（animation-timeline: scroll()）让进度随页面滚动推进，
+ * 全程无需 JS。颜色复用阅读页主题变量 --accent-color，浅色/深色自动跟随。
+ *
+ * 兼容性：Chrome / Edge 115+ 完整支持；Firefox 需开启
+ * layout.css.scroll-driven-animations.enabled（默认关）；Safari 17.4+ 部分支持。
+ * 不支持时进度条不显示，不影响阅读。
+ *
+ * 说明：动画元素用 body::before 并 position:fixed，其滚动容器即视口，
+ * 因此 scroll() 无参即跟踪页面根滚动，animation-range 0→100% 对应从头滚到底。
+ */
+body:has(.article-root)::before {
+	content: '';
+	position: fixed;
+	top: 0;
+	left: 0;
+	height: 3px;
+	width: 100%;
+	z-index: 9999;
+	background-color: var(--accent-color, #a4774b);
+	transform-origin: left center;
+	transform: scaleX(0);
+	animation: deqi-read-progress linear both;
+	animation-timeline: scroll();
+	animation-range: 0px 100%;
+}
+
+@keyframes deqi-read-progress {
+	from {
+		transform: scaleX(0);
+	}
+	to {
+		transform: scaleX(1);
+	}
+}
