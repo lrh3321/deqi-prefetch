@@ -1,30 +1,29 @@
-import { GM_openInTab, GM_registerMenuCommand } from '$';
-import { AbstractRebuilder, PageType } from './base';
 import {
-	disguiseParagraphs,
+	cleanContentElement,
 	createSettingForm,
-	tidyStyle,
-	rebuildChapterBody,
-	createChapterList
+	NAV_LINK_IDS,
+	queryNavLinks,
+	rebuildIndexPage,
+	registerSettingTabCommand
 } from '../common';
+import { AbstractRebuilder, PageType } from './base';
 
-function handleSettingPage() {
+function mountBookSettingForm() {
 	const settingForm = createSettingForm();
 	const articleMain = document.createElement('div');
 	articleMain.id = 'article_main';
-	articleMain.classList = 'container';
+	articleMain.classList.add('container');
 	const container = document.querySelector('.wrap_bg')!;
 	articleMain.appendChild(settingForm);
 	container.appendChild(articleMain);
 }
+
 /**
  * 错层小说
  */
 export class Cuoceng extends AbstractRebuilder {
-	public canHandle(): boolean {
-		const { hostname } = location;
-		return /cuoceng\.(org|com)$/.test(hostname);
-	}
+	protected override readonly domains = ['cuoceng.org', 'cuoceng.com'];
+
 	public getPageType(): PageType {
 		const segments = location.pathname.split('/').filter(Boolean);
 		switch (segments.length) {
@@ -32,23 +31,15 @@ export class Cuoceng extends AbstractRebuilder {
 				document.body.style.flexDirection = 'column';
 				break;
 			case 2:
-				// 书页
 				// /book/b5dd4ab4-6131-4867-9d80-d81ef7bcfe28.html
-				handleSettingPage();
+				mountBookSettingForm();
 				return PageType.Book;
 			case 3:
 				if (location.pathname.startsWith('/book/chapter/')) {
-					// 目录页
-					GM_registerMenuCommand('脚本设置', function () {
-						GM_openInTab(location.pathname.replace('/book/chapter/', '/book/'));
-					});
-					// /book/chapter/b5dd4ab4-6131-4867-9d80-d81ef7bcfe28.html
+					registerSettingTabCommand(location.pathname.replace('/book/chapter/', '/book/'));
 					return PageType.Index;
 				}
-				GM_registerMenuCommand('脚本设置', function () {
-					GM_openInTab(location.pathname.replace(/\/[\d\w-]+\.html/, '.html'));
-				});
-				// /book/b5dd4ab4-6131-4867-9d80-d81ef7bcfe28/1dec3f46-2e5a-4a3a-9a15-97c4e96c101e.html
+				registerSettingTabCommand(location.pathname.replace(/\/[\d\w-]+\.html/, '.html'));
 				return PageType.Chapter;
 			case 4:
 				// /book/chapter/b5dd4ab4-6131-4867-9d80-d81ef7bcfe28/2.html
@@ -58,48 +49,23 @@ export class Cuoceng extends AbstractRebuilder {
 		}
 		return PageType.Unknown;
 	}
-	protected parseFragmentPageURL(doc: Document): PageURL {
-		const linkNext = doc.getElementById('linkNext') as HTMLAnchorElement;
-		return {
-			nextChapter: linkNext?.href
-		};
-	}
+
 	getChapterPage(): Page {
-		const con = document.getElementById('content')!;
-		con.className = '';
-		const mainSection = disguiseParagraphs(con);
-
-		const navigationBar: NavLinks = {
-			prevAnchor: document.getElementById('linkPrev') as HTMLAnchorElement,
-			infoAnchor: document.getElementById('linkIndex') as HTMLAnchorElement,
-			nextAnchor: document.getElementById('linkNext') as HTMLAnchorElement
+		return {
+			breadcrumbBar: document.querySelector('.breadcrumb'),
+			title: document.querySelector('body > div.container > div > div > h1')?.textContent,
+			mainSection: cleanContentElement(document.getElementById('content')!),
+			navigationBar: queryNavLinks(NAV_LINK_IDS)
 		};
-		const breadcrumbBar = document.querySelector('.breadcrumb')!;
-		const title = document.querySelector('body > div.container > div > div > h1')?.textContent;
-		const page = {
-			breadcrumbBar,
-			title,
-			mainSection,
-			navigationBar
-		};
-
-		tidyStyle();
-		return page;
 	}
+
 	protected override async handleIndexPage(): Promise<void> {
-		const mainSection = createChapterList('#allchapter a');
-		const jump = document.getElementById('linkIndex');
-		jump?.removeAttribute('id');
-		jump?.removeAttribute('class');
-		jump?.removeAttribute('style');
-		rebuildChapterBody({
-			mainSection,
-			navigationBar: {
-				prevAnchor: document.querySelector('#linkPrev[href]'),
-				jump,
-				nextAnchor: document.querySelector('#linkNext[href]'),
-				forPage: true
-			}
+		rebuildIndexPage({
+			chapterSelector: '#allchapter a',
+			prev: '#linkPrev',
+			jump: '#linkIndex',
+			next: '#linkNext',
+			stripJumpAttrs: true
 		});
 	}
 }

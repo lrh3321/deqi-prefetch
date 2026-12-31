@@ -695,6 +695,11 @@ function foo(bar) {
 		buildSettingsDialog();
 		buildFab();
 	}
+	function registerSettingTabCommand(pathOrUrl, label = "脚本设置") {
+		_GM_registerMenuCommand(label, () => {
+			_GM_openInTab(new URL(pathOrUrl, location.origin).href);
+		});
+	}
 	var extendLanguageElement = null;
 	function setupExtendLanguageSupport() {
 		if (!coreLanguages.has(codeLang)) {
@@ -1425,6 +1430,172 @@ switch (x) {
 		r.className = "article-root";
 		return r;
 	}
+	var NAV_URL_IDS = {
+		prev: "#prev_url",
+		info: "#info_url",
+		next: "#next_url"
+	};
+	var NAV_LINK_IDS = {
+		prev: "#linkPrev",
+		info: "#linkIndex",
+		next: "#linkNext"
+	};
+	function isHostEndsWith(...domains) {
+		const { hostname } = location;
+		return domains.some((domain) => hostname.endsWith(domain));
+	}
+	function normalizeNavText(text) {
+		return (text ?? "").replace(/—/g, "一").replace(/\s+/g, "");
+	}
+	function sanitizeAnchor(el) {
+		if (!(el instanceof HTMLAnchorElement)) return null;
+		const rawHref = el.getAttribute("href")?.trim();
+		if (!rawHref || rawHref.toLowerCase().startsWith("javascript:")) return null;
+		return el;
+	}
+	function nextAnchor(root, selector) {
+		const anchors = root.querySelectorAll(selector);
+		for (const el of anchors) {
+			const anchor = sanitizeAnchor(el);
+			if (anchor && normalizeNavText(anchor.textContent).includes("下一")) return anchor;
+		}
+	}
+	function pageURLFromSelector(root, selector) {
+		const el = nextAnchor(root, selector);
+		if (el) {
+			if (normalizeNavText(el.textContent).includes("下一页")) return { next: el.href };
+			return { nextChapter: el.href };
+		}
+		return {};
+	}
+	function navLinksFromSelector(selector, root = document) {
+		const anchors = root.querySelectorAll(selector);
+		const nav = {};
+		for (const el of anchors) {
+			const anchor = sanitizeAnchor(el);
+			if (!anchor) continue;
+			const text = normalizeNavText(anchor.textContent);
+			if (text.includes("上一")) nav.prevAnchor = anchor;
+			else if (text.includes("目录")) nav.infoAnchor = anchor;
+			else if (text.includes("下一")) nav.nextAnchor = anchor;
+		}
+		return nav;
+	}
+	function stripElementAttrs(el, attrs = [
+		"id",
+		"class",
+		"style"
+	]) {
+		if (!el) return null;
+		for (const attr of attrs) el.removeAttribute(attr);
+		return el;
+	}
+	function queryNavLinks(selectors, root = document) {
+		let jump = selectors.jump ? root.querySelector(selectors.jump) : null;
+		if (jump && selectors.stripJumpAttrs) jump = stripElementAttrs(jump);
+		return {
+			prevAnchor: selectors.prev ? sanitizeAnchor(root.querySelector(selectors.prev)) : void 0,
+			infoAnchor: selectors.info ? sanitizeAnchor(root.querySelector(selectors.info)) : void 0,
+			jump,
+			nextAnchor: selectors.next ? sanitizeAnchor(root.querySelector(selectors.next)) : void 0,
+			forPage: selectors.forPage
+		};
+	}
+	function rewriteNextAnchor(selector, href, root = document) {
+		const a = nextAnchor(root, selector);
+		if (a) {
+			a.textContent = "下一章";
+			a.href = href;
+		}
+	}
+	function replaceWithNextAnchor(id, href) {
+		const target = document.getElementById(id);
+		if (!target) return;
+		const nextLink = document.createElement("a");
+		nextLink.id = id;
+		nextLink.href = href;
+		nextLink.textContent = "下一章";
+		target.replaceWith(nextLink);
+	}
+	function cleanContentElement(el, options = {}) {
+		let target = el;
+		target.className = "";
+		if (options.clearId) target.id = "";
+		if (options.unwrapTag && target.tagName === options.unwrapTag.toUpperCase()) {
+			const div = document.createElement("div");
+			div.innerHTML = target.innerHTML;
+			target.replaceWith(div);
+			target = div;
+		}
+		const keywords = options.removeParagraphKeywords;
+		if (options.removeEmptyParagraphs || keywords && keywords.length > 0) target.querySelectorAll("p").forEach((p) => {
+			const raw = p.textContent ?? "";
+			if (options.removeEmptyParagraphs && raw.trim().length === 0) {
+				p.remove();
+				return;
+			}
+			if (keywords?.some((kw) => raw.includes(kw))) p.remove();
+		});
+		if (options.removeSelectors) target.querySelectorAll(options.removeSelectors).forEach((it) => it.remove());
+		options.beforeDisguise?.(target);
+		return options.disguise === false ? target : disguiseParagraphs(target);
+	}
+	function replaceWithChapterList(targetSelector, linkSelector, options = {}) {
+		const target = document.querySelector(targetSelector);
+		if (!target) return null;
+		const root = createChapterListRoot(linkSelector);
+		if (options.autoWidth) root.style.width = "auto";
+		target.replaceWith(root);
+		return root;
+	}
+	function rebuildIndexPage(options) {
+		if (options.tidy) tidyStyle();
+		return rebuildChapterBody({
+			mainSection: createChapterList(options.chapterSelector),
+			breadcrumbBar: options.breadcrumbSelector ? document.querySelector(options.breadcrumbSelector) || void 0 : void 0,
+			navigationBar: queryNavLinks({
+				...options,
+				forPage: true
+			})
+		});
+	}
+	function observeAndRemovePlainDivs(target = document.body) {
+		const ob = new MutationObserver((mutations) => {
+			for (const mutation of mutations) if (mutation.type === "childList") mutation.addedNodes.forEach((it) => {
+				if (it instanceof HTMLDivElement && it.classList.length === 0) it.remove();
+			});
+		});
+		ob.observe(target, { childList: true });
+		return ob;
+	}
+	function mergeCanvases(canvases) {
+		VM_log("canvases", canvases.length);
+		const validCanvases = canvases.filter((c) => c.width > 0 && c.height > 0);
+		VM_log("canvases trimed", validCanvases.length);
+		if (validCanvases.length === 0) return;
+		const result = document.createElement("canvas");
+		let totalWidth = 0;
+		let totalHeight = 0;
+		for (const canvas of validCanvases) {
+			totalHeight += canvas.height;
+			totalWidth = Math.max(totalWidth, canvas.width);
+		}
+		result.width = totalWidth;
+		result.height = totalHeight;
+		const ctx = result.getContext("2d");
+		let heightOffset = 0;
+		for (const canvas of validCanvases) {
+			ctx?.drawImage(canvas, 0, heightOffset);
+			heightOffset += canvas.height;
+		}
+		return result;
+	}
+	function canvasToImage(canvas) {
+		const image = new Image();
+		image.src = canvas.toDataURL();
+		image.style.visibility = "visible";
+		return image;
+	}
 	var PageType = function(PageType) {
 		PageType[PageType["Unknown"] = 0] = "Unknown";
 		PageType[PageType["Home"] = 1] = "Home";
@@ -1436,12 +1607,14 @@ switch (x) {
 		return PageType;
 	}({});
 	var AbstractRebuilder = class {
-		constructor() {}
-		getNavLinks() {
-			return {};
+		domains = [];
+		tidyChapterStyle = true;
+		canHandle() {
+			return isHostEndsWith(...this.domains);
 		}
 		async handleChapterPage() {
 			rebuildChapterBody(this.getChapterPage());
+			if (this.tidyChapterStyle) tidyStyle();
 		}
 		async handleBookPage() {}
 		async handleIndexPage() {}
@@ -1450,74 +1623,86 @@ switch (x) {
 		async rebuild() {
 			const pt = this.getPageType();
 			VM_log("PageType:", pt);
-			if (pt == 5) {
+			if (pt === 5) {
 				await this.handleChapterPage();
 				await this.afterRebuilt();
-			} else if (pt == 3) await this.handleBookPage();
-			else if (pt == 4) await this.handleIndexPage();
-			else if (pt == 2) await this.handleSettingPage();
+			} else if (pt === 3) await this.handleBookPage();
+			else if (pt === 4) await this.handleIndexPage();
+			else if (pt === 2) await this.handleSettingPage();
 		}
 	};
 	var AbstractPartedRebuilder = class extends AbstractRebuilder {
+		nextLinkSelector;
+		getContentElement(root = document) {
+			return root.querySelector(this.contentSelector);
+		}
 		async handleChapterPage() {
 			let nextURL = this.parseFragmentPageURL(document);
-			while (nextURL.next && true) nextURL = await fetchChaperFragmentPage(nextURL.next, async (doc) => {
-				const p = await this.parseFragmentPage(doc);
-				VM_log("FragmentPage:", p);
-				this.handleNextPage(doc, p);
-				return p;
-			});
+			let fetchedFragment = false;
+			let counter = 0;
+			while (nextURL.next && counter < 20) {
+				counter++;
+				fetchedFragment = true;
+				nextURL = await fetchChaperFragmentPage(nextURL.next, async (doc) => {
+					const p = await this.parseFragmentPage(doc);
+					VM_log("FragmentPage:", p);
+					this.handleNextPage(doc, p);
+					return p;
+				});
+			}
 			if (nextURL.nextChapter) this.rewriteNextChapterLink(nextURL.nextChapter);
-			rebuildChapterBody(this.getChapterPage());
+			else if (fetchedFragment) this.removeNextPageLink();
+			await super.handleChapterPage();
 		}
-		rewriteNextChapterLink(_href) {}
-	};
-	function nextAnchor(doc, selector) {
-		const anchors = doc.querySelectorAll(selector);
-		for (const el of anchors) if (el instanceof HTMLAnchorElement) {
-			if (el.textContent.includes("下一")) return el;
-		}
-	}
-	function pageURLFromSelector(doc, selector) {
-		const el = nextAnchor(doc, selector);
-		if (el) {
-			if (el.textContent.includes("下一页")) return { next: el.href };
-			else return { nextChapter: el.href };
-		}
-		return {};
-	}
-	function navLinksFromSelector(selector) {
-		const anchors = document.querySelectorAll(selector);
-		const nav = {};
-		for (const el of anchors) if (el instanceof HTMLAnchorElement) {
-			if (el.textContent.includes("上一")) nav.prevAnchor = el;
-			else if (el.textContent.includes("目录")) nav.infoAnchor = el;
-			else if (el.textContent.includes("下一")) nav.nextAnchor = el;
-		}
-		return nav;
-	}
-	var aSelector$1 = "a[rel=\"next\"]";
-	var Aideao = class extends AbstractPartedRebuilder {
 		parseFragmentPageURL(doc) {
-			return pageURLFromSelector(doc, aSelector$1);
+			if (this.nextLinkSelector) return pageURLFromSelector(doc, this.nextLinkSelector);
+			return {};
 		}
 		async parseFragmentPage(doc) {
-			const paragraphs = paragraphsFromElement(doc.getElementById("booktxt"));
+			const paragraphs = paragraphsFromElement(this.getContentElement(doc));
 			return {
 				...this.parseFragmentPageURL(doc),
 				paragraphs
 			};
 		}
-		handleNextPage(_, page) {
-			document.getElementById("booktxt")?.append(...page.paragraphs);
-			if (page.nextChapter || page.next) {
-				const a = document.querySelector(aSelector$1);
-				if (a && a instanceof HTMLAnchorElement) a.href = page.nextChapter || page.next || a.href;
-			}
+		handleNextPage(_doc, page) {
+			if (page.paragraphs.length > 0) this.getContentElement(document)?.append(...page.paragraphs);
 		}
-		canHandle() {
-			return location.hostname.endsWith("aideao.com");
+		rewriteNextChapterLink(href) {
+			if (this.nextLinkSelector) rewriteNextAnchor(this.nextLinkSelector, href);
 		}
+		removeNextPageLink() {
+			if (this.nextLinkSelector) nextAnchor(document, this.nextLinkSelector)?.remove();
+		}
+	};
+	var KSW81 = class extends AbstractPartedRebuilder {
+		domains = ["81ksw.com"];
+		contentSelector = "#content";
+		nextLinkSelector = "#next_url";
+		getPageType() {
+			if (/\/index\/[^/]+/.test(location.pathname)) return PageType.Book;
+			else if (/\/read\/[^/]+\/[^/]+/.test(location.pathname)) return PageType.Chapter;
+			return PageType.Unknown;
+		}
+		getChapterPage() {
+			const mainSection = cleanContentElement(document.querySelector(".content"));
+			const breadcrumbBar = document.querySelector("div.layout-tit");
+			breadcrumbBar?.querySelector(".reader-fun")?.remove();
+			return {
+				breadcrumbBar,
+				title: document.querySelector("h1.title")?.textContent,
+				mainSection,
+				navigationBar: queryNavLinks(NAV_URL_IDS)
+			};
+		}
+		async afterRebuilt() {
+			observeAndRemovePlainDivs();
+		}
+	};
+	var Aideao = class extends AbstractPartedRebuilder {
+		domains = ["aideao.com"];
+		contentSelector = "#booktxt";
+		nextLinkSelector = "a[rel=\"next\"]";
 		getPageType() {
 			const { pathname } = location;
 			if (pathname.startsWith("/novel/")) return PageType.Book;
@@ -1529,129 +1714,207 @@ switch (x) {
 			document.querySelectorAll("script[defer], script[async]").forEach((s) => s.remove());
 			document.getElementById("readSet")?.remove();
 			const mainSection = document.createElement("div");
-			mainSection.append(...paragraphsFromElement(document.getElementById("booktxt")));
-			let nextAnchor = document.querySelector(aSelector$1);
-			if (nextAnchor) {
-				if (nextAnchor.href.startsWith("javascript:")) nextAnchor = null;
-			}
+			mainSection.append(...paragraphsFromElement(this.getContentElement()));
 			return {
 				breadcrumbBar: document.querySelector(".con_top"),
 				title: document.querySelector("h1.bookname")?.textContent,
 				mainSection,
-				navigationBar: {
-					prevAnchor: document.getElementById("prev_url"),
-					infoAnchor: document.getElementById("info_url"),
-					nextAnchor
-				}
+				navigationBar: queryNavLinks({
+					...NAV_URL_IDS,
+					next: this.nextLinkSelector
+				})
 			};
 		}
 		async handleIndexPage() {
-			const mainSection = createChapterList("#list dd a");
-			const jump = document.getElementById("indexselect");
-			jump?.removeAttribute("id");
-			jump?.removeAttribute("class");
-			jump?.removeAttribute("style");
-			const navigationBar = {
-				prevAnchor: document.querySelector(".listpage a[href]:first-child"),
-				jump,
-				nextAnchor: document.querySelector(".listpage a[href]:last-child"),
-				forPage: true
-			};
-			if (navigationBar.prevAnchor && navigationBar.prevAnchor.href.startsWith("javascript:")) navigationBar.prevAnchor = null;
-			if (navigationBar.nextAnchor && navigationBar.nextAnchor.href.startsWith("javascript:")) navigationBar.nextAnchor = null;
-			rebuildChapterBody({
-				mainSection,
-				navigationBar
+			rebuildIndexPage({
+				chapterSelector: "#list dd a",
+				prev: ".listpage a[href]:first-child",
+				jump: "#indexselect",
+				next: ".listpage a[href]:last-child",
+				stripJumpAttrs: true
 			});
 		}
-		async afterRebuilt() {
-			tidyStyle();
-		}
 	};
-	var aSelector = ".readPage a";
-	var Boluomao = class extends AbstractPartedRebuilder {
-		canHandle() {
-			const hostname = location.hostname;
-			return hostname.endsWith("boluomao1.com") || hostname.endsWith("yxshufang.com");
+	function cloneScript(script) {
+		const scriptCopy = document.createElement("script");
+		scriptCopy.innerHTML = script.innerHTML.split(";").join(";\r\n");
+		return scriptCopy;
+	}
+	function getCanvasScript(doc) {
+		const parsedDoc = ensureDoc(doc);
+		const scripts = Array.from(parsedDoc.body.querySelectorAll("script:not([src])"));
+		for (const script of scripts) if (script.innerHTML.includes("if(!isMobile)") && !script.innerHTML.includes("qrcode")) {
+			VM_log("有手机浏览器限制");
+			return cloneScript(script);
+		}
+		for (const script of scripts) if (script.innerHTML.includes("display_img_line")) return cloneScript(script);
+	}
+	var Biqu33 = class extends AbstractRebuilder {
+		domains = ["beqg.cc", "biqu33.cc"];
+		tidyChapterStyle = false;
+		scriptCopyArray = [];
+		scriptFirstInject = true;
+		styleSet = new Set();
+		getContentElement(doc = document) {
+			return doc.getElementById("txtbody") || doc.getElementById("chaptercontent");
 		}
 		getPageType() {
-			const { pathname, search, hash } = location;
-			if (/\/book\/[^/]+/.test(pathname)) {
-				if (/-\d+\.html/.test(pathname)) {
-					if (location.search.includes("p=")) return PageType.ChapterNext;
-					return PageType.Chapter;
-				}
-				if (hash == "#chapters" && search.includes("cp=")) return PageType.Index;
-				return PageType.Book;
-			} else if (/\/read\/[^/]+\/[^/]+/.test(pathname)) {
-				if (location.search.includes("p=")) return PageType.ChapterNext;
+			registerSettingTabCommand("/#script-setting");
+			if (document.documentElement.lang === "zh-TW") document.documentElement.lang = "zh-CN";
+			const segments = location.pathname.split("/").filter(Boolean);
+			const lastSegment = segments[segments.length - 1];
+			if (segments.length === 2 && (segments[0] === "book" || segments[0] === "xs")) return PageType.Book;
+			if (segments.length === 3) {
+				if (/[\d\w]+[_~]\d+$/.test(lastSegment)) return PageType.ChapterNext;
 				return PageType.Chapter;
 			}
 			return PageType.Unknown;
 		}
+		async handleChapterPage() {
+			VM_log("handleChapterPage");
+			if (isInIframe) return;
+			const con = this.getContentElement();
+			const initialPage = this.parseFragmentPageURL(document);
+			if (initialPage.next) {
+				const firstHref = initialPage.next;
+				let nextHref = firstHref;
+				let counter = 0;
+				while (nextHref && counter <= 20) {
+					counter++;
+					const fragment = await fetchChaperFragmentPage(nextHref, (doc) => this.parseFragmentPage(doc));
+					VM_log(`result: ${firstHref} ${fragment.paragraphs.length}`);
+					con.append(...fragment.paragraphs);
+					nextHref = fragment.next;
+				}
+			}
+			this.rebuildWithCanvas();
+		}
+		appendImage() {
+			const con = this.getContentElement();
+			const merged = mergeCanvases(Array.from(con.querySelectorAll("table canvas")).filter((c) => c instanceof HTMLCanvasElement && c.width > 0 && c.height > 0));
+			if (merged) con.append(canvasToImage(merged));
+			con.querySelectorAll("table").forEach((t) => t.remove());
+		}
+		rebuildWithCanvas() {
+			const con = this.getContentElement();
+			const loading = con.querySelector("[id^=\"loading_peu_p_\"]");
+			if (loading) {
+				VM_log("loading");
+				const ob = new MutationObserver((mutations) => {
+					for (const mutation of mutations) if (mutation.type === "childList" && mutation.removedNodes.length > 0) {
+						if (!con.querySelector("[id^=\"loading_peu_p_\"]")) {
+							ob.disconnect();
+							setTimeout(() => this.rebuildWithCanvas(), 20);
+							break;
+						}
+					}
+				});
+				ob.observe(loading.parentElement, { childList: true });
+				return;
+			}
+			if (this.scriptCopyArray.length > 0) {
+				this.appendImage();
+				const thisWin = document.defaultView;
+				thisWin.isMobile = true;
+				thisWin.ASM_CONSTS[1729] = () => 1;
+				thisWin.ASM_CONSTS[1901] = (a) => {
+					document.getElementById("box_" + a)?.setAttribute("class", "img-box");
+				};
+				CanvasRenderingContext2D.prototype.fillText = () => {};
+				const s = this.scriptCopyArray.shift();
+				if (!this.scriptFirstInject) {
+					s.innerHTML = s.innerHTML.split("\r\n").filter((line) => !/^(function|var) /.test(line)).join("\r\n");
+					this.scriptFirstInject = false;
+				}
+				document.body.appendChild(s);
+				VM_log(s.innerHTML);
+				VM_log("wait loading");
+				setTimeout(() => this.rebuildWithCanvas(), 100);
+				s.remove();
+				return;
+			}
+			this.appendImage();
+			rebuildChapterBody(this.getChapterPage());
+		}
 		parseFragmentPageURL(doc) {
-			return pageURLFromSelector(doc, aSelector);
+			let next;
+			const nextChapter = doc.getElementById("u_next") || doc.getElementById("next_url");
+			const nextElementSibling = doc.querySelector("#pageseg > span, #sub-pages > span")?.nextElementSibling;
+			if (nextElementSibling instanceof HTMLAnchorElement) next = nextElementSibling;
+			return {
+				next: next?.href,
+				nextChapter: nextChapter?.href
+			};
 		}
 		async parseFragmentPage(doc) {
-			const con = doc.querySelector(".content");
-			con?.querySelectorAll("p").forEach((p) => {
-				if (p.dataset.obf) {
-					if (!p.textContent.trim()) p.append(this.decode(p.dataset.obf));
-				}
-			});
-			const paragraphs = paragraphsFromElement(con || document.createElement("div"));
+			const nestedCon = this.getContentElement(doc);
+			const paragraphs = paragraphsFromElement(nestedCon);
+			if (!nestedCon.firstElementChild) {
+				VM_log("image page");
+				const scriptCopy = getCanvasScript(doc);
+				if (scriptCopy) this.scriptCopyArray.push(scriptCopy);
+			} else {
+				VM_log("text page");
+				doc.body.querySelectorAll("style").forEach((s) => {
+					if (!this.styleSet.has(s.innerHTML)) {
+						document.head.append(s);
+						this.styleSet.add(s.innerHTML);
+					}
+				});
+			}
 			return {
 				...this.parseFragmentPageURL(doc),
 				paragraphs
 			};
 		}
-		handleNextPage(_doc, page) {
-			document.querySelector(".content")?.append(...page.paragraphs);
-			const a = nextAnchor(document, aSelector);
-			if (!page.next && !page.nextChapter) a?.remove();
-			else if (a) a.href = page.nextChapter || page.next || a.href;
-		}
 		getChapterPage() {
-			const con = document.querySelector(".content");
-			con.className = "";
-			const mainSection = disguiseParagraphs(con);
-			const anchors = Array.from(document.querySelectorAll(aSelector));
-			const navigationBar = {};
-			for (const el of anchors) if (el instanceof HTMLAnchorElement) {
-				el.className = "";
-				if (el.textContent.includes("上一")) navigationBar.prevAnchor = el;
-				else if (el.textContent.includes("目录")) navigationBar.infoAnchor = el;
-				else if (el.textContent.includes("下一")) navigationBar.nextAnchor = el;
-			}
-			const breadcrumbBar = document.querySelector(".position");
-			const titleEL = document.querySelector("h1.title");
-			titleEL?.querySelector(".pageLabel")?.remove();
+			const mainSection = cleanContentElement(this.getContentElement());
+			let navigationBar = queryNavLinks(NAV_URL_IDS);
+			if (!navigationBar.infoAnchor) navigationBar = navLinksFromSelector(".rdpg > a");
 			return {
-				breadcrumbBar,
-				title: titleEL?.textContent,
+				breadcrumbBar: document.querySelector(".crumb, .breadcrumb"),
+				title: document.querySelector("h1.rd-ttl, h1.readTitle")?.textContent,
 				mainSection,
 				navigationBar
 			};
 		}
+	};
+	var Boluomao = class extends AbstractPartedRebuilder {
+		domains = ["boluomao1.com", "yxshufang.com"];
+		contentSelector = ".content";
+		nextLinkSelector = ".readPage a";
+		getPageType() {
+			const { pathname, search, hash } = location;
+			if (/\/book\/[^/]+/.test(pathname)) {
+				if (/-\d+\.html/.test(pathname)) return search.includes("p=") ? PageType.ChapterNext : PageType.Chapter;
+				if (hash === "#chapters" && search.includes("cp=")) return PageType.Index;
+				return PageType.Book;
+			} else if (/\/read\/[^/]+\/[^/]+/.test(pathname)) return search.includes("p=") ? PageType.ChapterNext : PageType.Chapter;
+			return PageType.Unknown;
+		}
+		async parseFragmentPage(doc) {
+			this.getContentElement(doc)?.querySelectorAll("p").forEach((p) => {
+				if (p.dataset.obf && !p.textContent.trim()) p.append(this.decode(p.dataset.obf));
+			});
+			return super.parseFragmentPage(doc);
+		}
+		getChapterPage() {
+			const mainSection = cleanContentElement(this.getContentElement());
+			const titleEl = document.querySelector("h1.title");
+			titleEl?.querySelector(".pageLabel")?.remove();
+			return {
+				breadcrumbBar: document.querySelector(".position"),
+				title: titleEl?.textContent,
+				mainSection,
+				navigationBar: navLinksFromSelector(this.nextLinkSelector)
+			};
+		}
 		async afterRebuilt() {
-			tidyStyle();
-			new MutationObserver((mutations) => {
-				mutations.forEach((mutation) => {
-					if (mutation.type == "childList") mutation.addedNodes.forEach((it) => {
-						if (it instanceof HTMLDivElement) {
-							if (it.classList.length === 0) it.remove();
-						}
-					});
-				});
-			}).observe(document.body, { childList: true });
+			observeAndRemovePlainDivs();
 		}
 		async handleBookPage() {
-			const latestChapList = createChapterListRoot(".latestChapList li a");
-			latestChapList.style.width = "auto";
-			document.querySelector(".latestChapBox")?.replaceWith(latestChapList);
-			const chapters = createChapterListRoot("#chapters li a");
-			chapters.style.width = "auto";
-			document.getElementById("chapters")?.replaceWith(chapters);
+			replaceWithChapterList(".latestChapBox", ".latestChapList li a", { autoWidth: true });
+			replaceWithChapterList("#chapters", "#chapters li a", { autoWidth: true });
 		}
 		async handleIndexPage() {
 			const { root, main } = buildArticleRoot({
@@ -1668,141 +1931,60 @@ switch (x) {
 			document.querySelector(".wrap")?.append(main, root);
 		}
 		decode(s) {
-			var raw = atob(s);
-			var bytes = new Uint8Array(raw.length);
-			for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i) ^ i % 127 + 1;
+			const raw = atob(s);
+			const bytes = new Uint8Array(raw.length);
+			for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i) ^ i % 127 + 1;
 			return new TextDecoder("utf-8").decode(bytes);
 		}
 	};
-	var RRSSK = class extends AbstractPartedRebuilder {
-		parseFragmentPageURL(doc) {
-			return pageURLFromSelector(doc, ".readPage a, a.btnBlack");
-		}
-		async parseFragmentPage(doc) {
-			let paragraphs = paragraphsFromElement(doc.querySelector(".content"));
-			return {
-				...this.parseFragmentPageURL(doc),
-				paragraphs
-			};
-		}
-		rewriteNextChapterLink(href) {
-			const a = nextAnchor(document, ".readPage a, a.btnBlack");
-			if (a && a.textContent.includes("下一页")) {
-				a.textContent = "下一章";
-				a.href = href;
-			}
-		}
-		handleNextPage(_doc, page) {
-			document.querySelector(".content")?.append(...page.paragraphs);
-		}
-		canHandle() {
-			const { hostname } = location;
-			return hostname.endsWith("96cbtxt.com") || hostname.endsWith("202book.com") || hostname.endsWith("bishuxsw.com") || hostname.endsWith("piaohuaxs.com");
-		}
-		getPageType() {
-			const { pathname } = location;
-			switch (pathname.split("-").length) {
-				case 1: return PageType.Book;
-				case 2: return PageType.Chapter;
-				case 3: return PageType.ChapterNext;
-			}
-			return PageType.Unknown;
-		}
-		getChapterPage() {
-			const con = document.querySelector(".content");
-			con.className = "";
-			const mainSection = disguiseParagraphs(con);
-			const navigationBar = navLinksFromSelector(".readPage a, a.btnBlack");
-			const page = {
-				breadcrumbBar: document.querySelector(".position, .top > .conL"),
-				title: document.querySelector("h1.title")?.textContent,
-				mainSection,
-				navigationBar
-			};
-			tidyStyle();
-			return page;
-		}
-	};
-	function handleSettingPage() {
+	function mountBookSettingForm() {
 		const settingForm = createSettingForm();
 		const articleMain = document.createElement("div");
 		articleMain.id = "article_main";
-		articleMain.classList = "container";
+		articleMain.classList.add("container");
 		const container = document.querySelector(".wrap_bg");
 		articleMain.appendChild(settingForm);
 		container.appendChild(articleMain);
 	}
 	var Cuoceng = class extends AbstractRebuilder {
-		canHandle() {
-			const { hostname } = location;
-			return /cuoceng\.(org|com)$/.test(hostname);
-		}
+		domains = ["cuoceng.org", "cuoceng.com"];
 		getPageType() {
 			switch (location.pathname.split("/").filter(Boolean).length) {
 				case 0:
 					document.body.style.flexDirection = "column";
 					break;
 				case 2:
-					handleSettingPage();
+					mountBookSettingForm();
 					return PageType.Book;
 				case 3:
 					if (location.pathname.startsWith("/book/chapter/")) {
-						_GM_registerMenuCommand("脚本设置", function() {
-							_GM_openInTab(location.pathname.replace("/book/chapter/", "/book/"));
-						});
+						registerSettingTabCommand(location.pathname.replace("/book/chapter/", "/book/"));
 						return PageType.Index;
 					}
-					_GM_registerMenuCommand("脚本设置", function() {
-						_GM_openInTab(location.pathname.replace(/\/[\d\w-]+\.html/, ".html"));
-					});
+					registerSettingTabCommand(location.pathname.replace(/\/[\d\w-]+\.html/, ".html"));
 					return PageType.Chapter;
 				case 4: return PageType.Index;
 			}
 			return PageType.Unknown;
 		}
-		parseFragmentPageURL(doc) {
-			return { nextChapter: doc.getElementById("linkNext")?.href };
-		}
 		getChapterPage() {
-			const con = document.getElementById("content");
-			con.className = "";
-			const mainSection = disguiseParagraphs(con);
-			const navigationBar = {
-				prevAnchor: document.getElementById("linkPrev"),
-				infoAnchor: document.getElementById("linkIndex"),
-				nextAnchor: document.getElementById("linkNext")
-			};
-			const page = {
+			return {
 				breadcrumbBar: document.querySelector(".breadcrumb"),
 				title: document.querySelector("body > div.container > div > div > h1")?.textContent,
-				mainSection,
-				navigationBar
+				mainSection: cleanContentElement(document.getElementById("content")),
+				navigationBar: queryNavLinks(NAV_LINK_IDS)
 			};
-			tidyStyle();
-			return page;
 		}
 		async handleIndexPage() {
-			const mainSection = createChapterList("#allchapter a");
-			const jump = document.getElementById("linkIndex");
-			jump?.removeAttribute("id");
-			jump?.removeAttribute("class");
-			jump?.removeAttribute("style");
-			rebuildChapterBody({
-				mainSection,
-				navigationBar: {
-					prevAnchor: document.querySelector("#linkPrev[href]"),
-					jump,
-					nextAnchor: document.querySelector("#linkNext[href]"),
-					forPage: true
-				}
+			rebuildIndexPage({
+				chapterSelector: "#allchapter a",
+				prev: "#linkPrev",
+				jump: "#linkIndex",
+				next: "#linkNext",
+				stripJumpAttrs: true
 			});
 		}
 	};
-	function cleanupBody() {
-		Array.from(document.body.children).filter((it) => it.id != "ss-reader-main").forEach((it) => {
-			it.remove();
-		});
-	}
 	function cleanBookPage() {
 		const articleMain = document.createElement("div");
 		articleMain.id = "ss-reader-main";
@@ -1811,12 +1993,12 @@ switch (x) {
 			articleMain.appendChild(container);
 		});
 		document.body.appendChild(articleMain);
-		cleanupBody();
+		Array.from(document.body.children).filter((it) => it.id !== "ss-reader-main").forEach((it) => it.remove());
 	}
 	var DDxs = class extends AbstractPartedRebuilder {
-		canHandle() {
-			return location.hostname.endsWith("ddxiaoshuo.cc");
-		}
+		domains = ["ddxiaoshuo.cc"];
+		contentSelector = "#article";
+		nextLinkSelector = "#next_url";
 		getPageType() {
 			document.body.style.display = "flex";
 			document.body.style.justifyContent = "center";
@@ -1826,87 +2008,33 @@ switch (x) {
 				case 0:
 					document.body.style.flexDirection = "column";
 					break;
-				case 1:
-					if (location.pathname == "/history.html") return PageType.Setting;
-					return PageType.Book;
-				case 2:
-					if (/[\d\w]+_\d+$/.test(lastSegment)) return PageType.ChapterNext;
-					return PageType.Chapter;
+				case 1: return location.pathname === "/history.html" ? PageType.Setting : PageType.Book;
+				case 2: return /[\d\w]+_\d+$/.test(lastSegment) ? PageType.ChapterNext : PageType.Chapter;
 			}
 			return PageType.Unknown;
 		}
-		parseFragmentPageURL(doc) {
-			let next;
-			let nextChapter;
-			const element = doc.getElementById("next_url");
-			if (element) {
-				if (element instanceof HTMLAnchorElement) {
-					if (element.textContent.includes("下一页")) next = element;
-					else if (element.textContent.includes("下一章")) nextChapter = element;
-				}
-			}
-			return {
-				next: next?.href,
-				nextChapter: nextChapter?.href
-			};
-		}
-		async parseFragmentPage(doc) {
-			const paragraphs = paragraphsFromElement(doc.getElementById("article"));
-			return {
-				...this.parseFragmentPageURL(doc),
-				paragraphs
-			};
-		}
-		handleNextPage(_doc, page) {
-			document.getElementById("article").append(...page.paragraphs);
-		}
 		getChapterPage() {
-			let con = document.getElementById("article");
-			con.className = "";
-			if (con.tagName == "ARTICLE") {
-				const d = document.createElement("div");
-				d.innerHTML = con.innerHTML;
-				con.replaceWith(d);
-				con = d;
-			}
-			const mainSection = disguiseParagraphs(con);
-			const navigationBar = {
-				prevAnchor: document.getElementById("prev_url"),
-				infoAnchor: document.getElementById("info_url"),
-				nextAnchor: document.getElementById("next_url")
-			};
-			const page = {
+			return {
 				breadcrumbBar: document.querySelector(".info-title"),
 				title: document.title.split("-").shift(),
-				mainSection,
-				navigationBar
+				mainSection: cleanContentElement(this.getContentElement(), { unwrapTag: "ARTICLE" }),
+				navigationBar: queryNavLinks(NAV_URL_IDS)
 			};
-			tidyStyle();
-			return page;
-		}
-		rewriteNextChapterLink(href) {
-			const a = document.getElementById("next_url");
-			a.textContent = "下一章";
-			a.href = href;
 		}
 		async handleBookPage() {
 			cleanBookPage();
 		}
 		async handleSettingPage() {
-			const articleMain = document.getElementById("ss-reader-main");
-			const settingForm = createSettingForm();
-			articleMain.appendChild(settingForm);
+			document.getElementById("ss-reader-main").appendChild(createSettingForm());
 		}
 	};
-	async function fetchParagraphes(href) {
+	async function fetchParagraphsFallback(href) {
 		const segments = new URL(href, location.href).pathname.split(/[/\-.]/).filter((s) => s.length > 0 && s !== "html");
-		const req = {
-			method: "GET",
-			url: new URL(`/i/a.aspx?id=${segments[1]}&p=${segments[2]}&bid=${segments[0]}`, location.href).toString()
-		};
+		const url = new URL(`/i/a.aspx?id=${segments[1]}&p=${segments[2]}&bid=${segments[0]}`, location.href).toString();
 		return new Promise((resolve, reject) => {
 			_GM_xmlhttpRequest({
-				...req,
+				method: "GET",
+				url,
 				onload: (response) => {
 					const parser = new DOMParser();
 					const s = response.responseText.replace("document.write(\"", "").replace("\");", "");
@@ -1924,108 +2052,60 @@ switch (x) {
 		});
 	}
 	var Deqi = class extends AbstractPartedRebuilder {
+		tidyChapterStyle = false;
+		contentSelector = "div.container .con";
+		nextLinkSelector = "div.container div.prenext a";
 		canHandle() {
-			const hostname = location.hostname;
-			return hostname.endsWith("shudugu.org") || hostname.includes("sudugu") || hostname.includes("deqixs");
+			const { hostname } = location;
+			return isHostEndsWith("shudugu.org") || hostname.includes("sudugu") || hostname.includes("deqixs");
 		}
 		getPageType() {
-			_GM_registerMenuCommand("脚本设置", function() {
-				_GM_openInTab(`${location.protocol}//${location.host}/history.html#script-setting`);
-			});
+			registerSettingTabCommand("/history.html#script-setting");
 			const { pathname } = location;
-			if (pathname == "/history.html") return PageType.Setting;
+			if (pathname === "/history.html" || pathname.endsWith(".aspx")) return PageType.Setting;
 			else if (pathname.startsWith("/xiaoshuo/") || /^\/\d+\/(p-\d+\.html)?$/.test(pathname)) return PageType.Book;
 			else if (pathname.endsWith(".html")) return PageType.Chapter;
-			else if (pathname.endsWith(".aspx")) return PageType.Setting;
 			return PageType.Unknown;
 		}
-		parseFragmentPageURL(doc) {
-			const prenexts = doc.querySelector("div.container").querySelectorAll("div.prenext a");
-			let next;
-			let nextChapter;
-			for (const el of prenexts) if (el instanceof HTMLAnchorElement) {
-				if (el.textContent == "下一页") {
-					next = el;
-					break;
-				} else if (el.textContent == "下一章") {
-					nextChapter = el;
-					break;
-				}
-			}
-			return {
-				next: next?.href,
-				nextChapter: nextChapter?.href
-			};
-		}
 		async parseFragmentPage(doc) {
-			let paragraphs = paragraphsFromElement(doc.querySelector("div.container").querySelector(".con"));
-			if (paragraphs.length == 0) paragraphs = await fetchParagraphes(doc.documentElement.dataset.src);
-			return {
-				...this.parseFragmentPageURL(doc),
-				paragraphs
-			};
-		}
-		handleNextPage(_doc, page) {
-			if (page.paragraphs.length > 0) document.querySelector("div.container .con").append(...page.paragraphs);
+			const page = await super.parseFragmentPage(doc);
+			if (page.paragraphs.length === 0) page.paragraphs = await fetchParagraphsFallback(doc.documentElement.dataset.src);
+			return page;
 		}
 		getChapterPage() {
-			const con = document.querySelector("div.container .con");
-			con.className = "";
-			con.querySelectorAll("p").forEach((p) => {
-				const s = p.textContent;
-				if (s.includes("官方纸飞机") || s.includes("完整章节")) p.remove();
-			});
 			const breadcrumbBar = document.querySelector("div.container > div.submenu h1") || void 0;
-			let title = breadcrumbBar?.querySelector("a:last-child")?.nextSibling?.textContent?.replace(/(^ > |（\d+ \/ \d+）$)/g, "");
-			if (title) {
-				const p = con.querySelector("p");
-				const re = /[()（）\s]/g;
-				if (p?.textContent?.replace(re, "") == title.replace(re, "")) p.remove();
-			}
-			const mainSection = disguiseParagraphs(con);
-			const prenexts = document.querySelectorAll("div.prenext a");
-			const navigationBar = {};
-			for (const el of prenexts) if (el instanceof HTMLAnchorElement) {
-				if (el.textContent == "上一章") navigationBar.prevAnchor = el;
-				else if (el.textContent == "目录" || el.textContent == "章节目录") navigationBar.infoAnchor = el;
-				else if (el.textContent == "下一章") navigationBar.nextAnchor = el;
-			}
+			const title = breadcrumbBar?.querySelector("a:last-child")?.nextSibling?.textContent?.replace(/(^ > |（\d+ \/ \d+）$)/g, "");
 			return {
 				breadcrumbBar,
 				title,
-				mainSection,
-				navigationBar
+				mainSection: cleanContentElement(this.getContentElement(), {
+					removeParagraphKeywords: ["官方纸飞机", "完整章节"],
+					beforeDisguise: (con) => {
+						if (title) {
+							const firstParagraph = con.querySelector("p");
+							const re = /[()（）\s]/g;
+							if (firstParagraph?.textContent?.replace(re, "") === title.replace(re, "")) firstParagraph.remove();
+						}
+					}
+				}),
+				navigationBar: navLinksFromSelector("div.prenext a")
 			};
-		}
-		rewriteNextChapterLink(href) {
-			const prenexts = document.querySelectorAll("div.prenext a");
-			for (const el of prenexts) if (el instanceof HTMLAnchorElement) {
-				if (el.textContent == "下一页") {
-					el.textContent = "下一章";
-					el.href = href;
-					return;
-				}
-			}
 		}
 		async handleBookPage() {
 			VM_log("handleBookPage");
 			const { root } = buildArticleRoot({
 				mainSection: createChapterList("#list a"),
-				navigationBar: {
-					prevAnchor: document.querySelector("#pages a.gl"),
-					jump: document.querySelector("#pages #pageSelect"),
-					nextAnchor: document.querySelector("#pages a.gr"),
+				navigationBar: queryNavLinks({
+					prev: "#pages a.gl",
+					jump: "#pages #pageSelect",
+					next: "#pages a.gr",
 					forPage: true
-				}
+				})
 			});
 			document.getElementById("list")?.replaceWith(root);
 			document.getElementById("pages")?.remove();
-			let finished = false;
 			const itemtxt = document.querySelector(".itemtxt");
-			Array.from(itemtxt.querySelectorAll("p > span")).forEach((span) => {
-				if (span.textContent?.trim() == "已完结") finished = true;
-			});
-			if (finished || false) return;
+			if (Array.from(itemtxt.querySelectorAll("p > span")).some((span) => span.textContent?.trim() === "已完结") || false) return;
 			const title = itemtxt.querySelector("h1>a").textContent;
 			const latestChapter = itemtxt.querySelector("ul>li>a").textContent;
 			const current = document.createElement("p");
@@ -2043,48 +2123,50 @@ switch (x) {
 		}
 		async handleSettingPage() {
 			VM_log("handleSettingPage");
-			const settingForm = createSettingForm();
-			document.querySelector("div.container").appendChild(settingForm);
+			document.querySelector("div.container").appendChild(createSettingForm());
 		}
 	};
-	function _scriptFromDocument(doc) {
+	var DMXS_AD_KEYWORDS = [
+		"退#出#阅#读#模#式",
+		"你推荐他的其他作品",
+		"米小说移动版",
+		"本书精彩情节",
+		"最新章节",
+		"完整章节"
+	];
+	function scriptFromDocument(doc) {
 		const linkNext = doc.getElementById("linkNext");
 		const cls = Array.from(linkNext.classList).filter((it) => !it.startsWith("btn")).join().trim();
 		VM_log(`CLS = ${cls}`);
-		if (cls) {
-			const scripts = Array.from(doc.querySelectorAll("body > div.container.body-content.read-container > script[type]")).filter((it) => it.innerHTML.includes(cls));
-			if (scripts && scripts.length > 0) {
-				VM_log(`scripts ${scripts.length}`);
-				const s = scripts.pop();
-				const m = /var (__.*) = '';/.exec(s?.innerHTML || "");
-				if (m && m?.length > 1) return s;
-			} else VM_log("No scripts");
+		if (!cls) return;
+		const scripts = Array.from(doc.querySelectorAll("body > div.container.body-content.read-container > script[type]")).filter((it) => it.innerHTML.includes(cls));
+		if (scripts.length === 0) {
+			VM_log("No scripts");
+			return;
 		}
+		VM_log(`scripts ${scripts.length}`);
+		const s = scripts.pop();
+		const m = /var (__.*) = '';/.exec(s?.innerHTML || "");
+		if (m && m.length > 1) return s;
 	}
 	function varnameFromDocument(doc) {
-		const s = _scriptFromDocument(doc);
-		if (s) {
-			const m = /var (__.*) = '';/.exec(s?.innerHTML || "");
-			if (m && m?.length > 1) {
-				VM_log(`varName = ${m[1]}`);
-				return m[1];
-			}
+		const s = scriptFromDocument(doc);
+		const m = /var (__.*) = '';/.exec(s?.innerHTML || "");
+		if (m && m.length > 1) {
+			VM_log(`varName = ${m[1]}`);
+			return m[1];
 		}
 		return "";
 	}
 	function varScriptsFromDocument(doc) {
-		const s = _scriptFromDocument(doc);
-		if (s) return s.innerHTML.split(/[\r\n]+/).slice(0, 4) || [];
-		return [];
+		const s = scriptFromDocument(doc);
+		return s ? s.innerHTML.split(/[\r\n]+/).slice(0, 4) : [];
 	}
 	var Dmxs = class extends AbstractPartedRebuilder {
-		canHandle() {
-			return location.hostname.endsWith("dmxs2.com");
-		}
+		domains = ["dmxs2.com"];
+		contentSelector = "#htmlContent";
 		getPageType() {
-			_GM_registerMenuCommand("脚本设置", function() {
-				_GM_openInTab(`${location.protocol}//${location.host}/history.html#script-setting`);
-			});
+			registerSettingTabCommand("/history.html#script-setting");
 			if (/^\/book\/[^/]+\.html$/.test(location.pathname)) return PageType.Book;
 			else if (/^\/book\/[^/]+\/[^/]+\.html$/.test(location.pathname)) return PageType.Chapter;
 			return PageType.Unknown;
@@ -2111,253 +2193,101 @@ switch (x) {
 			}
 			return page;
 		}
-		async parseFragmentPage(doc) {
-			const paragraphs = paragraphsFromElement(doc.getElementById("htmlContent"));
-			return {
-				...this.parseFragmentPageURL(doc),
-				paragraphs
-			};
-		}
-		handleNextPage(_doc, page) {
-			document.getElementById("htmlContent").append(...page.paragraphs);
-		}
 		getChapterPage() {
-			const con = document.getElementById("htmlContent");
-			con.className = "";
-			con.querySelectorAll("p").forEach((p) => {
-				const s = p.textContent.trim();
-				if (s) {
-					if (s.includes("退#出#阅#读#模#式") || s.includes("你推荐他的其他作品") || s.includes("米小说移动版") || s.includes("本书精彩情节") || s.includes("最新章节") || s.includes("完整章节") || p.classList.contains("pmore")) p.remove();
-				} else p.remove();
+			const mainSection = cleanContentElement(this.getContentElement(), {
+				removeEmptyParagraphs: true,
+				removeParagraphKeywords: DMXS_AD_KEYWORDS,
+				removeSelectors: "p.pmore"
 			});
-			const mainSection = disguiseParagraphs(con);
-			const navigationBar = {
-				prevAnchor: document.getElementById("linkPrev"),
-				infoAnchor: document.getElementById("linkIndex"),
-				nextAnchor: document.getElementById("linkNext")
-			};
-			const page = {
+			return {
 				breadcrumbBar: document.querySelector(".breadcrumb"),
 				title: document.querySelector("h1.readTitle")?.textContent,
 				mainSection,
-				navigationBar
+				navigationBar: queryNavLinks(NAV_LINK_IDS)
 			};
-			tidyStyle();
-			return page;
 		}
 		rewriteNextChapterLink(href) {
-			const linkNext = document.getElementById("linkNext");
-			const nextLink = document.createElement("a");
-			nextLink.id = "linkNext";
-			nextLink.href = href;
-			nextLink.innerHTML = "下一章";
-			linkNext?.replaceWith(nextLink);
+			replaceWithNextAnchor("linkNext", href);
 		}
 		async handleBookPage() {
-			const chapterRoot = createChapterListRoot("#list-chapterAll a");
-			document.getElementById("list-chapterAll")?.replaceWith(chapterRoot);
+			replaceWithChapterList("#list-chapterAll", "#list-chapterAll a");
 			document.getElementById("btn-All")?.parentElement?.remove();
 		}
 	};
-	var KSW81 = class extends AbstractPartedRebuilder {
-		canHandle() {
-			return location.hostname.endsWith("81ksw.com");
-		}
-		getPageType() {
-			if (/\/index\/[^/]+/.test(location.pathname)) return PageType.Book;
-			else if (/\/read\/[^/]+\/[^/]+/.test(location.pathname)) return PageType.Chapter;
-			return PageType.Unknown;
-		}
-		parseFragmentPageURL(doc) {
-			return pageURLFromSelector(doc, "#next_url");
-		}
-		async parseFragmentPage(doc) {
-			const paragraphs = paragraphsFromElement(doc.getElementById("content"));
-			return {
-				...this.parseFragmentPageURL(doc),
-				paragraphs
-			};
-		}
-		handleNextPage(_doc, page) {
-			document.getElementById("content").append(...page.paragraphs);
-		}
-		getChapterPage() {
-			const con = document.querySelector(".content");
-			con.className = "";
-			const mainSection = disguiseParagraphs(con);
-			const navigationBar = {
-				prevAnchor: document.getElementById("prev_url"),
-				infoAnchor: document.getElementById("info_url"),
-				nextAnchor: document.getElementById("next_url")
-			};
-			const breadcrumbBar = document.querySelector("div.layout-tit");
-			breadcrumbBar.querySelector(".reader-fun")?.remove();
-			return {
-				breadcrumbBar,
-				title: document.querySelector("h1.title")?.textContent,
-				mainSection,
-				navigationBar
-			};
-		}
-		async afterRebuilt() {
-			tidyStyle();
-			new MutationObserver((mutations) => {
-				mutations.forEach((mutation) => {
-					if (mutation.type == "childList") mutation.addedNodes.forEach((it) => {
-						if (it instanceof HTMLDivElement) {
-							if (it.classList.length === 0) it.remove();
-						}
-					});
-				});
-			}).observe(document.body, { childList: true });
-		}
-		rewriteNextChapterLink(href) {
-			const a = document.getElementById("next_url");
-			a.textContent = "下一章";
-			a.href = href;
-		}
-	};
+	var NAV_SELECTOR = "#novelbody ul li p a";
 	var Kudushu = class extends AbstractPartedRebuilder {
-		canHandle() {
-			return location.hostname.endsWith("kudushu.org");
-		}
+		domains = ["kudushu.org"];
+		tidyChapterStyle = false;
+		contentSelector = "#novelcontent";
+		nextLinkSelector = "#novelcontent ul li a";
 		getPageType() {
 			if (/\/book\/[^/]+/.test(location.pathname) || /\/html\/[^/]+\/[^/]+\/index\.html/.test(location.pathname)) return PageType.Book;
 			else if (/\/html\/[^/]+\/[^/]+/.test(location.pathname) || /\/html\/[^/]+\/[^/]+\/[^/]+\.html/.test(location.pathname)) return PageType.Chapter;
 			return PageType.Unknown;
 		}
-		parseFragmentPageURL(doc) {
-			const prenexts = doc.getElementById("novelcontent").querySelector("ul").querySelectorAll("ul li a");
-			let next;
-			let nextChapter;
-			for (const el of prenexts) if (el instanceof HTMLAnchorElement) {
-				if (el.textContent == "下—页") {
-					next = el;
-					break;
-				} else if (el.textContent == "下—章") {
-					nextChapter = el;
-					nextChapter.textContent = "下一章";
-					break;
-				}
-			}
-			return {
-				next: next?.href,
-				nextChapter: nextChapter?.href
-			};
-		}
-		async parseFragmentPage(doc) {
-			const paragraphs = paragraphsFromElement(doc.getElementById("novelcontent"));
-			return {
-				...this.parseFragmentPageURL(doc),
-				paragraphs
-			};
-		}
-		handleNextPage(_doc, page) {
-			document.getElementById("novelcontent").append(...page.paragraphs);
-		}
 		getChapterPage() {
-			const con = document.getElementById("novelcontent");
-			con.className = "";
-			con.id = "";
-			con.querySelectorAll("p").forEach((p) => {
-				if (p.textContent.trim().length == 0 || p.textContent.includes("本章未完")) p.remove();
+			const mainSection = cleanContentElement(this.getContentElement(), {
+				clearId: true,
+				removeEmptyParagraphs: true,
+				removeParagraphKeywords: ["本章未完"],
+				removeSelectors: "img,.novelbutton,div[id]"
 			});
-			con.querySelectorAll("img,.novelbutton,div[id]").forEach((it) => it.remove());
-			const mainSection = disguiseParagraphs(con);
-			let content_tip = document.getElementById("content_tip");
-			while (content_tip) {
-				content_tip.remove();
-				content_tip = document.getElementById("content_tip");
-			}
-			const title = document.getElementById("chaptertitle")?.textContent;
-			const prenexts = Array.from(document.querySelectorAll("#novelbody ul li p a")).map((a) => a.cloneNode(true));
-			const navigationBar = {};
-			for (const el of prenexts) if (el.textContent == "上一章" || el.textContent.includes("上")) {
-				el.textContent = "上—章";
-				navigationBar.prevAnchor = el;
-			} else if (el.textContent.includes("录")) {
-				el.textContent = "目录";
-				navigationBar.infoAnchor = el;
-			} else if (el.textContent == "下一章") navigationBar.nextAnchor = el;
-			else VM_log(el.outerHTML);
+			document.querySelectorAll("#content_tip").forEach((tip) => tip.remove());
 			return {
 				mainSection,
-				title,
-				navigationBar
+				title: document.getElementById("chaptertitle")?.textContent,
+				navigationBar: navLinksFromSelector(NAV_SELECTOR)
 			};
 		}
 		rewriteNextChapterLink(href) {
-			const anchors = Array.from(document.querySelectorAll("#novelbody ul li p a"));
-			for (const a of anchors) if (a instanceof HTMLAnchorElement && a.textContent.includes("下")) {
-				a.textContent = "下一章";
-				a.href = href;
-				break;
-			}
+			rewriteNextAnchor(NAV_SELECTOR, href);
 		}
 	};
-	var WanbenRebuilder = class extends AbstractRebuilder {
-		canHandle() {
-			return location.hostname.endsWith("wanbenshenzhan.com");
-		}
+	var RRSSK = class extends AbstractPartedRebuilder {
+		domains = [
+			"96cbtxt.com",
+			"202book.com",
+			"bishuxsw.com",
+			"piaohuaxs.com"
+		];
+		contentSelector = ".content";
+		nextLinkSelector = ".readPage a, a.btnBlack";
 		getPageType() {
-			const { pathname } = location;
-			if (pathname.endsWith(".html")) return PageType.Chapter;
-			return PageType.Unknown;
+			switch (location.pathname.split("-").length) {
+				case 1: return PageType.Book;
+				case 2: return PageType.Chapter;
+				case 3: return PageType.ChapterNext;
+				default: return PageType.Unknown;
+			}
 		}
 		getChapterPage() {
-			const con = document.querySelector(".chapter-content");
-			con.className = "";
-			const mainSection = disguiseParagraphs(con);
-			const navigationBar = {
-				prevAnchor: document.querySelector(".chapter-nav .nav-prev > a"),
-				infoAnchor: document.querySelector(".chapter-nav .nav-center > a"),
-				nextAnchor: document.querySelector(".chapter-nav .nav-next > a")
+			return {
+				breadcrumbBar: document.querySelector(".position, .top > .conL"),
+				title: document.querySelector("h1.title")?.textContent,
+				mainSection: cleanContentElement(this.getContentElement()),
+				navigationBar: navLinksFromSelector(this.nextLinkSelector)
 			};
-			const page = {
-				breadcrumbBar: document.querySelector(".breadcrumb"),
-				title: document.querySelector("h1.chapter-title")?.textContent,
-				mainSection,
-				navigationBar
-			};
-			tidyStyle();
-			return page;
 		}
 	};
 	var UUKan = class extends AbstractRebuilder {
-		canHandle() {
-			return location.hostname.endsWith("uukan.org");
-		}
+		domains = ["uukan.org"];
 		getPageType() {
 			if (/\/book\/[^/]+/.test(location.pathname)) return PageType.Book;
 			else if (/\/chapter\/[^/]+(\/\d+)?\.html/.test(location.pathname)) return PageType.Index;
-			else if (/\/chapter\/[^/]+\/[^/]{3,}\.html/.test(location.pathname)) {
-				if (document.getElementById("allchapter")) return PageType.Index;
-				return PageType.Chapter;
-			}
+			else if (/\/chapter\/[^/]+\/[^/]{3,}\.html/.test(location.pathname)) return document.getElementById("allchapter") ? PageType.Index : PageType.Chapter;
 			return PageType.Unknown;
 		}
-		parseFragmentPageURL(doc) {
-			return { nextChapter: doc.getElementById("linkNext")?.href };
-		}
 		getChapterPage() {
-			tidyStyle();
-			const con = document.getElementById("content");
-			con.className = "";
-			con.id = "";
-			con.querySelectorAll("p").forEach((p) => {
-				if (p.textContent.trim().length == 0 || p.textContent.includes("本章未完")) p.remove();
-			});
-			con.querySelectorAll("img,.novelbutton,div[id]").forEach((it) => it.remove());
-			const breadcrumbBar = document.querySelector("ol.breadcrumb") || void 0;
 			return {
-				mainSection: disguiseParagraphs(con),
-				breadcrumbBar,
+				mainSection: cleanContentElement(document.getElementById("content"), {
+					clearId: true,
+					removeEmptyParagraphs: true,
+					removeParagraphKeywords: ["本章未完"],
+					removeSelectors: "img,.novelbutton,div[id]"
+				}),
+				breadcrumbBar: document.querySelector("ol.breadcrumb") || void 0,
 				title: document.querySelector("h1.pt10")?.textContent,
-				navigationBar: {
-					prevAnchor: document.getElementById("linkPrev"),
-					infoAnchor: document.getElementById("linkIndex"),
-					nextAnchor: document.getElementById("linkNext")
-				}
+				navigationBar: queryNavLinks(NAV_LINK_IDS)
 			};
 		}
 		async handleBookPage() {
@@ -2372,220 +2302,37 @@ switch (x) {
 			});
 		}
 		async handleIndexPage() {
-			tidyStyle();
-			rebuildChapterBody({
-				mainSection: createChapterList("#allchapter a[id][target=\"_blank\"]"),
-				breadcrumbBar: document.querySelector("ol.breadcrumb") || void 0,
-				navigationBar: {
-					prevAnchor: document.getElementById("linkPrev"),
-					jump: document.getElementById("linkIndex"),
-					nextAnchor: document.getElementById("linkNext"),
-					forPage: true
-				}
+			rebuildIndexPage({
+				chapterSelector: "#allchapter a[id][target=\"_blank\"]",
+				breadcrumbSelector: "ol.breadcrumb",
+				prev: "#linkPrev",
+				jump: "#linkIndex",
+				next: "#linkNext",
+				tidy: true
 			});
 		}
 	};
-	function handleBiqu33Route() {
-		if (document.documentElement.lang == "zh-TW") document.documentElement.lang = "zh-CN";
-		const segments = location.pathname.split("/").filter(Boolean);
-		const lastSegment = segments[segments.length - 1];
-		switch (segments.length) {
-			case 0:
-			case 1:
-			case 2:
-				segments.length == 2 && (segments[0] == "book" || segments[0]);
-				break;
-			case 3:
-				if (/[\d\w]+[_~]\d+$/.test(lastSegment)) return;
-				handleChapterPage();
+	var WanbenRebuilder = class extends AbstractRebuilder {
+		domains = ["wanbenshenzhan.com"];
+		getPageType() {
+			return location.pathname.endsWith(".html") ? PageType.Chapter : PageType.Unknown;
 		}
-	}
-	function mergeCanvases(canvases) {
-		VM_log("canvases", canvases.length);
-		canvases = canvases.filter((c) => c.width > 0 && c.height > 0);
-		VM_log("canvases trimed", canvases.length);
-		if (canvases.length == 0) return;
-		const result = document.createElement("canvas");
-		let totalWidth = 0, totalHeight = 0;
-		canvases.forEach((canvas) => {
-			totalHeight += canvas.height;
-			totalWidth = Math.max(totalWidth, canvas.width);
-		});
-		result.width = totalWidth;
-		result.height = totalHeight;
-		let heightOffset = 0;
-		canvases.forEach((canvas) => {
-			result.getContext("2d")?.drawImage(canvas, 0, heightOffset);
-			heightOffset += canvas.height;
-		});
-		return result;
-	}
-	function cloneScript(script) {
-		const scriptCopy = document.createElement("script");
-		scriptCopy.innerHTML = script.innerHTML.split(";").join(";\r\n");
-		return scriptCopy;
-	}
-	function getCanvasScript(doc) {
-		const document = ensureDoc(doc);
-		const scripts = Array.from(document.body.querySelectorAll("script:not([src])"));
-		for (const script of scripts) if (script.innerHTML.includes(`if(!isMobile)`) && !script.innerHTML.includes(`qrcode`)) {
-			VM_log("有手机浏览器限制");
-			return cloneScript(script);
-		}
-		for (const script of scripts) if (script.innerHTML.includes(`display_img_line`)) return cloneScript(script);
-	}
-	function canvasToImage(canvas) {
-		const image = new Image();
-		image.src = canvas.toDataURL();
-		image.style.visibility = "visible";
-		return image;
-	}
-	var scriptCopyArray = [];
-	var scriptFirstInject = true;
-	var styleSet = new Set();
-	function handleChapterPage() {
-		VM_log("handleChapterPage");
-		const con = document.getElementById("txtbody") || document.getElementById("chaptercontent");
-		const page = parseFragmentPageURL(document);
-		let multiPage = false;
-		if (isInIframe) return;
-		if (page.next) {
-			const href = page.next;
-			multiPage = true;
-			(async () => {
-				let counter = 0;
-				let next = await fetchChaperFragmentPage(href, parseFragmentPage);
-				con.append(...next.paragraphs);
-				while (next.next && counter < 20) {
-					counter++;
-					next = await fetchChaperFragmentPage(next.next, parseFragmentPage);
-					VM_log(`result: ${href} ${next.paragraphs.length}`);
-					con.append(...next.paragraphs);
-				}
-				rebuild();
-			})();
-		} else if (page.nextChapter) {
-			(() => {
-				rebuild();
-			})();
-			multiPage = true;
-		}
-		if (!multiPage) rebuild();
-	}
-	function appendImage() {
-		const con = document.getElementById("txtbody") || document.getElementById("chaptercontent");
-		const merged = mergeCanvases(Array.from(con.querySelectorAll("table canvas")).filter((c) => {
-			if (c instanceof HTMLCanvasElement) return c.width > 0 && c.height > 0;
-			return false;
-		}));
-		if (merged) con.append(canvasToImage(merged));
-		con.querySelectorAll("table").forEach((t) => t.remove());
-	}
-	function rebuild() {
-		const con = document.getElementById("txtbody") || document.getElementById("chaptercontent");
-		const loading = con.querySelector("[id^=\"loading_peu_p_\"]");
-		if (loading) {
-			VM_log("loading");
-			const ob = new MutationObserver((mutations) => {
-				mutations.forEach((mutation) => {
-					if (mutation.type == "childList") {
-						if (mutation.removedNodes.length > 0) {
-							if (!con.querySelector("[id^=\"loading_peu_p_\"]")) {
-								ob.disconnect();
-								setTimeout(rebuild, 20);
-							}
-						}
-					}
-				});
-			});
-			ob.observe(loading.parentElement, { childList: true });
-			return;
-		}
-		if (scriptCopyArray.length > 0) {
-			appendImage();
-			const thisWin = document.defaultView;
-			thisWin.isMobile = true;
-			thisWin.ASM_CONSTS[1729] = () => 1;
-			thisWin.ASM_CONSTS[1901] = (a) => {
-				document.getElementById("box_" + a)?.setAttribute("class", "img-box");
+		getChapterPage() {
+			return {
+				breadcrumbBar: document.querySelector(".breadcrumb"),
+				title: document.querySelector("h1.chapter-title")?.textContent,
+				mainSection: cleanContentElement(document.querySelector(".chapter-content")),
+				navigationBar: queryNavLinks({
+					prev: ".chapter-nav .nav-prev > a",
+					info: ".chapter-nav .nav-center > a",
+					next: ".chapter-nav .nav-next > a"
+				})
 			};
-			CanvasRenderingContext2D.prototype.fillText = () => {};
-			const s = scriptCopyArray.shift();
-			if (!scriptFirstInject) {
-				s.innerHTML = s.innerHTML.split("\r\n").filter((line) => !/^(function|var) /.test(line)).join("\r\n");
-				scriptFirstInject = false;
-			}
-			document.body.appendChild(s);
-			VM_log(s.innerHTML);
-			VM_log("wait loading");
-			setTimeout(rebuild, 100);
-			s.remove();
-			return;
 		}
-		appendImage();
-		rebuildChapterBody(getChapterPage());
-	}
-	function parseFragmentPageURL(doc) {
-		let next;
-		let nextChapter = doc.getElementById("u_next") || doc.getElementById("next_url");
-		const span = doc.querySelector("#pageseg > span, #sub-pages > span");
-		if (span) {
-			const nextElementSibling = span.nextElementSibling;
-			if (nextElementSibling && nextElementSibling instanceof HTMLAnchorElement) next = nextElementSibling;
-		}
-		return {
-			next: next?.href,
-			nextChapter: nextChapter?.href
-		};
-	}
-	async function parseFragmentPage(doc) {
-		const nestedCon = doc.getElementById("txtbody") || doc.getElementById("chaptercontent");
-		const paragraphs = paragraphsFromElement(nestedCon);
-		if (!nestedCon.firstElementChild) {
-			VM_log("image page");
-			let scriptCopy = getCanvasScript(doc);
-			if (scriptCopy) scriptCopyArray.push(scriptCopy);
-		} else {
-			VM_log("text page");
-			doc.body.querySelectorAll("style").forEach((s) => {
-				if (styleSet.has(s.innerHTML)) return;
-				document.head.append(s);
-				styleSet.add(s.innerHTML);
-			});
-		}
-		return {
-			...parseFragmentPageURL(doc),
-			paragraphs
-		};
-	}
-	function getChapterPage() {
-		const con = document.getElementById("txtbody") || document.getElementById("chaptercontent");
-		con.className = "";
-		const mainSection = disguiseParagraphs(con);
-		const navigationBar = {
-			prevAnchor: document.getElementById("prev_url"),
-			infoAnchor: document.getElementById("info_url"),
-			nextAnchor: document.getElementById("next_url")
-		};
-		if (!navigationBar.infoAnchor) {
-			const prenexts = Array.from(document.querySelectorAll(".rdpg > a"));
-			for (const el of prenexts) if (el instanceof HTMLAnchorElement) {
-				el.className = "";
-				const textContent = el.textContent;
-				if (textContent.includes("上一章")) navigationBar.prevAnchor = el;
-				else if (textContent.includes("目") && textContent.includes("录")) navigationBar.infoAnchor = el;
-				else if (textContent.includes("下一章")) navigationBar.nextAnchor = el;
-			}
-		}
-		return {
-			breadcrumbBar: document.querySelector(".crumb, .breadcrumb"),
-			title: document.querySelector("h1.rd-ttl,h1.readTitle")?.textContent,
-			mainSection,
-			navigationBar
-		};
-	}
+	};
 	var rebuilders = [
 		new Aideao(),
+		new Biqu33(),
 		new Boluomao(),
 		new Cuoceng(),
 		new DDxs(),
@@ -2600,12 +2347,6 @@ switch (x) {
 	document.defaultView.Prism = globalThis.Prism;
 	VM_log("init");
 	function handleRoute() {
-		if (location.hostname.endsWith("beqg.cc") || location.hostname.endsWith("biqu33.cc")) {
-			handleBiqu33Route();
-			_GM_registerMenuCommand("脚本设置", function() {
-				_GM_openInTab(`${location.protocol}//${location.host}/#script-setting`);
-			});
-		}
 		_GM_registerMenuCommand("脚本设置", showConfigDialog);
 		for (const rb of rebuilders) if (rb.canHandle()) {
 			rb.rebuild();

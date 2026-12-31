@@ -1,4 +1,4 @@
-import { GM_addElement, GM_getValue, GM_setValue } from '$';
+import { GM_addElement, GM_getValue, GM_openInTab, GM_registerMenuCommand, GM_setValue } from '$';
 import {
 	avalibleCodeLanguages,
 	avalibleCodeThemes,
@@ -726,4 +726,13 @@ export function setupConfigButton() {
 
 	buildSettingsDialog();
 	buildFab();
+}
+
+/**
+ * 注册打开独立设置页标签的油猴菜单命令
+ */
+export function registerSettingTabCommand(pathOrUrl: string, label = '脚本设置') {
+	GM_registerMenuCommand(label, () => {
+		GM_openInTab(new URL(pathOrUrl, location.origin).href);
+	});
 }

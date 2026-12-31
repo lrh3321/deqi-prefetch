@@ -1,3 +1,5 @@
+default: build-lite
+
 build:
     vp build
 build-lite:

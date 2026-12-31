@@ -10,7 +10,7 @@ import {
 // import VConsole from 'vconsole';
 // const vConsole = new VConsole({ theme: 'dark' });
 // console.log(vConsole.version);
-export const isViaBrowser = GM_info.scriptHandler === 'Via';
+export const isViaBrowser = (GM_info.scriptHandler as string) === 'Via';
 
 export let VM_log: GmLogType = GM_log;
 

@@ -1,13 +1,12 @@
+import { cleanContentElement, NAV_LINK_IDS, queryNavLinks, rebuildIndexPage } from '../common';
 import { AbstractRebuilder, PageType } from './base';
-import { createChapterList, disguiseParagraphs, rebuildChapterBody, tidyStyle } from '../common';
 
 /**
  * UU 看书
  */
 export class UUKan extends AbstractRebuilder {
-	public canHandle(): boolean {
-		return location.hostname.endsWith('uukan.org');
-	}
+	protected override readonly domains = ['uukan.org'];
+
 	public getPageType(): PageType {
 		// https://www.uukan.org/book/1dFbOKkStaFk7Nw4I2vxDp.html
 		// https://www.uukan.org/chapter/1dFbOKkStaFk7Nw4I2vxDp.html
@@ -18,47 +17,25 @@ export class UUKan extends AbstractRebuilder {
 		} else if (/\/chapter\/[^/]+(\/\d+)?\.html/.test(location.pathname)) {
 			return PageType.Index;
 		} else if (/\/chapter\/[^/]+\/[^/]{3,}\.html/.test(location.pathname)) {
-			if (document.getElementById('allchapter')) {
-				return PageType.Index;
-			}
-			return PageType.Chapter;
+			return document.getElementById('allchapter') ? PageType.Index : PageType.Chapter;
 		}
 		return PageType.Unknown;
 	}
-	protected parseFragmentPageURL(doc: Document): PageURL {
-		return {
-			nextChapter: (doc.getElementById('linkNext') as HTMLAnchorElement | null)?.href
-		};
-	}
+
 	getChapterPage(): Page {
-		tidyStyle();
-		const con = document.getElementById('content')!;
-		con.className = '';
-		con.id = '';
-		con.querySelectorAll('p').forEach((p) => {
-			if (p.textContent.trim().length == 0 || p.textContent.includes('本章未完')) {
-				p.remove();
-			}
+		const mainSection = cleanContentElement(document.getElementById('content')!, {
+			clearId: true,
+			removeEmptyParagraphs: true,
+			removeParagraphKeywords: ['本章未完'],
+			removeSelectors: 'img,.novelbutton,div[id]'
 		});
-		con.querySelectorAll('img,.novelbutton,div[id]').forEach((it) => it.remove());
 
-		const breadcrumbBar = document.querySelector('ol.breadcrumb') || undefined;
-		const mainSection = disguiseParagraphs(con);
-
-		const title = document.querySelector('h1.pt10')?.textContent;
-		const navigationBar: NavLinks = {
-			prevAnchor: document.getElementById('linkPrev') as HTMLAnchorElement | null,
-			infoAnchor: document.getElementById('linkIndex') as HTMLAnchorElement | null,
-			nextAnchor: document.getElementById('linkNext') as HTMLAnchorElement | null
-		};
-		const page = {
+		return {
 			mainSection,
-			breadcrumbBar,
-			title,
-			navigationBar
+			breadcrumbBar: document.querySelector('ol.breadcrumb') || undefined,
+			title: document.querySelector('h1.pt10')?.textContent,
+			navigationBar: queryNavLinks(NAV_LINK_IDS)
 		};
-
-		return page;
 	}
 
 	protected override async handleBookPage(): Promise<void> {
@@ -72,23 +49,15 @@ export class UUKan extends AbstractRebuilder {
 			}
 		});
 	}
+
 	protected override async handleIndexPage(): Promise<void> {
-		tidyStyle();
-
-		const mainSection = createChapterList('#allchapter a[id][target="_blank"]');
-		const breadcrumbBar = document.querySelector('ol.breadcrumb') || undefined;
-		const navigationBar: NavLinks = {
-			prevAnchor: document.getElementById('linkPrev') as HTMLAnchorElement | null,
-			jump: document.getElementById('linkIndex'),
-			nextAnchor: document.getElementById('linkNext') as HTMLAnchorElement | null,
-			forPage: true
-		};
-		const page = {
-			mainSection,
-			breadcrumbBar,
-			navigationBar
-		};
-
-		rebuildChapterBody(page);
+		rebuildIndexPage({
+			chapterSelector: '#allchapter a[id][target="_blank"]',
+			breadcrumbSelector: 'ol.breadcrumb',
+			prev: '#linkPrev',
+			jump: '#linkIndex',
+			next: '#linkNext',
+			tidy: true
+		});
 	}
 }

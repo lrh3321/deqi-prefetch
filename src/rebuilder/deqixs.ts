@@ -1,31 +1,32 @@
-import { GM_openInTab, GM_registerMenuCommand, GM_xmlhttpRequest } from '$';
-import { AbstractPartedRebuilder, PageType } from './base';
+import { GM_xmlhttpRequest } from '$';
 import {
-	disguiseParagraphs,
-	paragraphsFromElement,
-	VM_log,
-	createSettingForm,
-	refreshInterval,
 	buildArticleRoot,
-	createChapterList
+	cleanContentElement,
+	createChapterList,
+	createSettingForm,
+	isHostEndsWith,
+	navLinksFromSelector,
+	paragraphsFromElement,
+	queryNavLinks,
+	refreshInterval,
+	registerSettingTabCommand,
+	VM_log
 } from '../common';
+import { AbstractPartedRebuilder, PageType } from './base';
 
-async function fetchParagraphes(href: string): Promise<HTMLParagraphElement[]> {
+async function fetchParagraphsFallback(href: string): Promise<HTMLParagraphElement[]> {
 	const u = new URL(href, location.href);
-	const pathname = u.pathname;
 	// /52/4662012-2.html
-	const segments = pathname.split(/[/\-.]/).filter((s) => s.length > 0 && s !== 'html');
+	const segments = u.pathname.split(/[/\-.]/).filter((s) => s.length > 0 && s !== 'html');
+	const url = new URL(
+		`/i/a.aspx?id=${segments[1]}&p=${segments[2]}&bid=${segments[0]}`,
+		location.href
+	).toString();
 
-	const req = {
-		method: 'GET',
-		url: new URL(
-			`/i/a.aspx?id=${segments[1]}&p=${segments[2]}&bid=${segments[0]}`,
-			location.href
-		).toString()
-	};
-	const p = new Promise<HTMLParagraphElement[]>((resolve, reject) => {
+	return new Promise<HTMLParagraphElement[]>((resolve, reject) => {
 		GM_xmlhttpRequest({
-			...req,
+			method: 'GET',
+			url,
 			onload: (response) => {
 				const parser = new DOMParser();
 				const s = response.responseText.replace('document.write("', '').replace('");', '');
@@ -42,159 +43,87 @@ async function fetchParagraphes(href: string): Promise<HTMLParagraphElement[]> {
 			}
 		});
 	});
-
-	return p;
 }
 
 export class Deqi extends AbstractPartedRebuilder {
-	public canHandle(): boolean {
-		const hostname = location.hostname;
+	protected override readonly tidyChapterStyle = false;
+	protected readonly contentSelector = 'div.container .con';
+	protected override readonly nextLinkSelector = 'div.container div.prenext a';
+
+	public override canHandle(): boolean {
+		const { hostname } = location;
 		return (
-			hostname.endsWith('shudugu.org') || hostname.includes('sudugu') || hostname.includes('deqixs')
+			isHostEndsWith('shudugu.org') || hostname.includes('sudugu') || hostname.includes('deqixs')
 		);
 	}
+
 	public getPageType(): PageType {
-		GM_registerMenuCommand('脚本设置', function () {
-			GM_openInTab(`${location.protocol}//${location.host}/history.html#script-setting`);
-		});
+		registerSettingTabCommand('/history.html#script-setting');
 		const { pathname } = location;
-		if (pathname == '/history.html') {
+		if (pathname === '/history.html' || pathname.endsWith('.aspx')) {
 			return PageType.Setting;
 		} else if (pathname.startsWith('/xiaoshuo/') || /^\/\d+\/(p-\d+\.html)?$/.test(pathname)) {
-			// 书籍主页处理逻辑
 			return PageType.Book;
 		} else if (pathname.endsWith('.html')) {
 			return PageType.Chapter;
-		} else if (pathname.endsWith('.aspx')) {
-			return PageType.Setting;
 		}
 		return PageType.Unknown;
 	}
-	protected parseFragmentPageURL(doc: Document): PageURL {
-		const container = doc.querySelector('div.container')!;
-		const prenexts = container.querySelectorAll('div.prenext a');
-		let next: HTMLAnchorElement | undefined;
-		let nextChapter: HTMLAnchorElement | undefined;
 
-		for (const el of prenexts) {
-			if (el instanceof HTMLAnchorElement) {
-				if (el.textContent == '下一页') {
-					next = el;
-					break;
-				} else if (el.textContent == '下一章') {
-					nextChapter = el;
-					break;
-				}
-			}
+	protected override async parseFragmentPage(doc: Document): Promise<FragmentPage> {
+		const page = await super.parseFragmentPage(doc);
+		if (page.paragraphs.length === 0) {
+			page.paragraphs = await fetchParagraphsFallback(doc.documentElement.dataset.src!);
 		}
-
-		return {
-			next: next?.href,
-			nextChapter: nextChapter?.href
-		};
-	}
-	protected async parseFragmentPage(doc: Document): Promise<FragmentPage> {
-		const container = doc.querySelector('div.container')!;
-		const nestedCon = container.querySelector('.con')!;
-		let paragraphs = paragraphsFromElement(nestedCon);
-		if (paragraphs.length == 0) {
-			paragraphs = await fetchParagraphes(doc.documentElement.dataset.src!);
-		}
-		return {
-			...this.parseFragmentPageURL(doc),
-			paragraphs: paragraphs
-		};
-	}
-	handleNextPage(_doc: Document, page: FragmentPage): void {
-		if (page.paragraphs.length > 0) {
-			const con = document.querySelector('div.container .con')!;
-			con.append(...page.paragraphs);
-		}
-	}
-	getChapterPage(): Page {
-		const con = document.querySelector('div.container .con')!;
-		con.className = '';
-		con.querySelectorAll('p').forEach((p) => {
-			const s = p.textContent;
-			if (s.includes('官方纸飞机') || s.includes('完整章节')) {
-				p.remove();
-			}
-		});
-		const breadcrumbBar = document.querySelector('div.container > div.submenu h1') || undefined;
-		let title = breadcrumbBar
-			?.querySelector('a:last-child')
-			?.nextSibling?.textContent?.replace(/(^ > |（\d+ \/ \d+）$)/g, '');
-		if (title) {
-			const p = con.querySelector('p');
-			const re = /[()（）\s]/g;
-			if (p?.textContent?.replace(re, '') == title.replace(re, '')) {
-				p.remove();
-			}
-		}
-		const mainSection = disguiseParagraphs(con);
-
-		const prenexts = document.querySelectorAll('div.prenext a');
-		const navigationBar: NavLinks = {};
-		for (const el of prenexts) {
-			if (el instanceof HTMLAnchorElement) {
-				if (el.textContent == '上一章') {
-					navigationBar.prevAnchor = el;
-				} else if (el.textContent == '目录' || el.textContent == '章节目录') {
-					navigationBar.infoAnchor = el;
-				} else if (el.textContent == '下一章') {
-					navigationBar.nextAnchor = el;
-				}
-			}
-		}
-
-		const page = {
-			breadcrumbBar,
-			title,
-			mainSection,
-			navigationBar
-		};
-
 		return page;
 	}
 
-	protected override rewriteNextChapterLink(href: string): void {
-		const prenexts = document.querySelectorAll('div.prenext a');
-		for (const el of prenexts) {
-			if (el instanceof HTMLAnchorElement) {
-				if (el.textContent == '下一页') {
-					el.textContent = '下一章';
-					el.href = href;
-					return;
+	getChapterPage(): Page {
+		const breadcrumbBar = document.querySelector('div.container > div.submenu h1') || undefined;
+		const title = breadcrumbBar
+			?.querySelector('a:last-child')
+			?.nextSibling?.textContent?.replace(/(^ > |（\d+ \/ \d+）$)/g, '');
+
+		const mainSection = cleanContentElement(this.getContentElement()!, {
+			removeParagraphKeywords: ['官方纸飞机', '完整章节'],
+			beforeDisguise: (con) => {
+				if (title) {
+					const firstParagraph = con.querySelector('p');
+					const re = /[()（）\s]/g;
+					if (firstParagraph?.textContent?.replace(re, '') === title.replace(re, '')) {
+						firstParagraph.remove();
+					}
 				}
 			}
-		}
+		});
+
+		return {
+			breadcrumbBar,
+			title,
+			mainSection,
+			navigationBar: navLinksFromSelector('div.prenext a')
+		};
 	}
+
 	protected override async handleBookPage(): Promise<void> {
 		VM_log('handleBookPage');
 
-		const mainSection = createChapterList('#list a');
-		const navigationBar: NavLinks = {
-			prevAnchor: document.querySelector('#pages a.gl'),
-			jump: document.querySelector('#pages #pageSelect'),
-			nextAnchor: document.querySelector('#pages a.gr'),
-			forPage: true
-		};
 		const { root } = buildArticleRoot({
-			mainSection,
-			navigationBar
+			mainSection: createChapterList('#list a'),
+			navigationBar: queryNavLinks({
+				prev: '#pages a.gl',
+				jump: '#pages #pageSelect',
+				next: '#pages a.gr',
+				forPage: true
+			})
 		});
 		document.getElementById('list')?.replaceWith(root);
 		document.getElementById('pages')?.remove();
 
-		let finished = false;
 		const itemtxt = document.querySelector('.itemtxt')!;
-		const spans = Array.from(itemtxt.querySelectorAll('p > span'));
-
-		spans.forEach((span) => {
-			if (span.textContent?.trim() == '已完结') {
-				finished = true;
-			}
-		});
+		const finished = Array.from(itemtxt.querySelectorAll('p > span')).some(
+			(span) => span.textContent?.trim() === '已完结'
+		);
 		if (finished || __LITE__) {
 			return;
 		}
@@ -218,10 +147,10 @@ export class Deqi extends AbstractPartedRebuilder {
 			}, refreshInterval);
 		}
 	}
+
 	protected override async handleSettingPage(): Promise<void> {
 		VM_log('handleSettingPage');
-		const settingForm = createSettingForm();
 		const container = document.querySelector('div.container')!;
-		container.appendChild(settingForm);
+		container.appendChild(createSettingForm());
 	}
 }

@@ -1,18 +1,20 @@
-import { AbstractRebuilder } from './base';
+import { KSW81 } from './81ksw';
 import { Aideao } from './aideao';
-import { Boluomao, RRSSK } from './rrssk';
+import { AbstractRebuilder } from './base';
+import { Biqu33 } from './biqu33';
+import { Boluomao } from './boluomao';
 import { Cuoceng } from './cuoceng';
 import { DDxs } from './ddxiaoshuo';
 import { Deqi } from './deqixs';
 import { Dmxs } from './dmxs';
-import { KSW81 } from './81ksw';
 import { Kudushu } from './kudushu';
-import { WanbenRebuilder } from './wanben';
+import { RRSSK } from './rrssk';
 import { UUKan } from './uukan';
-export { handleBiqu33Route } from './biqu33';
+import { WanbenRebuilder } from './wanben';
 
 export const rebuilders: AbstractRebuilder[] = [
 	new Aideao(),
+	new Biqu33(),
 	new Boluomao(),
 	new Cuoceng(),
 	new DDxs(),
